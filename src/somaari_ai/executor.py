@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+from somaari_ai import openers
+
 log = logging.getLogger(__name__)
 
 READ_SIZE = 65536
@@ -338,13 +340,6 @@ def handoff_reason(
     return None
 
 
-_launched: list[subprocess.Popen] = []
-
-
-def _reap_launched() -> None:
-    _launched[:] = [p for p in _launched if p.poll() is None]
-
-
 def terminal_argv(terminal: str, shell: str, command: str, cwd: Path, hold: bool) -> list[str]:
     name = os.path.basename(terminal)
     if name == "xfce4-terminal":
@@ -367,7 +362,6 @@ def launch_in_terminal(
     hold: bool = False,
 ) -> None:
     """Open `command` in a separate terminal window. Raises ExecutorError if it can't start."""
-    _reap_launched()
     term_path = shutil.which(terminal)
     if not term_path:
         raise ExecutorError(
@@ -375,17 +369,7 @@ def launch_in_terminal(
         )
     argv = terminal_argv(term_path, resolve_shell(shell), command, cwd, hold)
     try:
-        # argv list, no shell=True; the command is user-typed text run by their own shell.
-        proc = subprocess.Popen(  # noqa: S603
-            argv,
-            cwd=cwd,
-            env=dict(env),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-    except OSError as e:
-        raise ExecutorError(f"cannot start {terminal}: {e.strerror}") from e
-    _launched.append(proc)
+        openers.spawn_detached(argv, cwd, env)
+    except openers.OpenerError as e:
+        raise ExecutorError(str(e)) from e
     log.info("handed off to %s: %s", terminal, command)

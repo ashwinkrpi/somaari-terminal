@@ -4,6 +4,8 @@ Read this when working on routing, security, AI or the executor. Update it as th
 
 - **Routing order:** builtins (cd, export, clear, history, exit, help) → deterministic detector
   (URL, existing path, search prefix, app alias, clear shell command) → Jev.
+  `detector.detect()` returns a `models.RouteDecision` or None (→ Jev from Stage 6). Opening URLs,
+  files, searches and apps is `openers.py` (detached, no shell, http(s) only, never executables).
 - **Jev** answers a Choice (intent) + Noul (destructive risk) in one call, and a Choice over real
   candidates Python gathers (files, folders, apps). It can never invent a path.
 - **Generator:** OpenRouter `openrouter/free` (primary; random free model per request) → Claude API

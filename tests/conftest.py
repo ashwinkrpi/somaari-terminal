@@ -6,7 +6,7 @@ import logging
 
 import pytest
 
-from somaari_ai import config
+from somaari_ai import config, openers
 
 
 @pytest.fixture(autouse=True)
@@ -31,3 +31,13 @@ def user_config_file(isolated_home):
     path = isolated_home / ".config" / "somaari-ai" / "config.yaml"
     path.parent.mkdir(parents=True)
     return path
+
+
+@pytest.fixture(autouse=True)
+def launches(monkeypatch):
+    """No test ever starts a real browser, app, file opener or terminal: launches are recorded."""
+    calls: list[tuple[list[str], object]] = []
+    monkeypatch.setattr(
+        openers, "spawn_detached", lambda argv, cwd, env: calls.append((list(argv), cwd))
+    )
+    return calls

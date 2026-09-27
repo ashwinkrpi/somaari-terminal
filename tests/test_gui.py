@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import time
 from pathlib import Path
 
@@ -26,6 +27,19 @@ def handoffs(monkeypatch):
         main_window_mod, "launch_in_terminal", lambda *a, **kw: calls.append((a, kw))
     )
     return calls
+
+
+@pytest.fixture
+def fake_installed(monkeypatch):
+    """Pretend these programs are installed, whatever this machine has."""
+    real_which = shutil.which
+    installed = {"htop", "sudo", "apt", "python3", "code", "xdg-open", "gio"}
+
+    def which(name, *args, **kwargs):
+        return f"/usr/bin/{name}" if name in installed else real_which(name, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "which", which)
+    return installed
 
 
 @pytest.fixture
@@ -317,7 +331,9 @@ def test_missing_shell_reported(qtbot, isolated_home, monkeypatch):
     ("command", "hold"),
     [("htop", False), ("sudo apt update", True), ("python3", False)],
 )
-def test_handoff_launches_terminal(qtbot, window, handoffs, isolated_home, command, hold):
+def test_handoff_launches_terminal(
+    qtbot, window, handoffs, fake_installed, isolated_home, command, hold
+):
     type_command(qtbot, window, command)
     assert window.run_state is RunState.IDLE  # nothing ran in the PTY
     (args, kwargs) = handoffs[0]
@@ -328,7 +344,7 @@ def test_handoff_launches_terminal(qtbot, window, handoffs, isolated_home, comma
     assert "opened in xfce4-terminal (~)" in window.output.toPlainText()
 
 
-def test_handoff_error_shown(qtbot, window, monkeypatch):
+def test_handoff_error_shown(qtbot, window, fake_installed, monkeypatch):
     def fail(*a, **kw):
         raise main_window_mod.ExecutorError("terminal not found: xfce4-terminal")
 
@@ -341,6 +357,76 @@ def test_python_script_runs_in_view(qtbot, window, handoffs):
     text = run_command(qtbot, window, "python3 -c 'print(6*7)'")
     assert "\n42\n" in text
     assert handoffs == []
+
+
+# --- routing (Stage 4): detector + openers; launches recorded by conftest -------------------
+
+
+def last_line(win):
+    return win.output.toPlainText().rsplit("\n", 1)[-1]
+
+
+def test_url_opens_browser(qtbot, window, launches, fake_installed):
+    type_command(qtbot, window, "github.com")
+    assert launches[0][0] == ["/usr/bin/xdg-open", "https://github.com"]
+    assert last_line(window) == "opening https://github.com"
+    assert window.run_state is RunState.IDLE
+
+
+def test_search_opens_engine(qtbot, window, launches, fake_installed):
+    type_command(qtbot, window, "search raspberry pi 5 gpio")
+    assert launches[0][0] == [
+        "/usr/bin/xdg-open",
+        "https://duckduckgo.com/?q=raspberry+pi+5+gpio",
+    ]
+    assert last_line(window) == "searching duckduckgo: raspberry pi 5 gpio"
+
+
+def test_app_alias_launches(qtbot, window, launches, fake_installed):
+    type_command(qtbot, window, "open vs code")
+    assert launches[0][0] == ["/usr/bin/code"]
+    assert last_line(window) == "launching vs code"
+
+
+def test_path_opens_with_default_app(qtbot, window, launches, fake_installed, isolated_home):
+    (isolated_home / "Downloads").mkdir()
+    type_command(qtbot, window, "~/Downloads")
+    assert launches[0][0] == ["/usr/bin/xdg-open", str(isolated_home / "Downloads")]
+    assert last_line(window) == "opening ~/Downloads"
+
+
+def test_missing_path_not_guessed(qtbot, window, launches):
+    type_command(qtbot, window, "open ~/Documents/report.pdf")
+    assert launches == []
+    assert last_line(window) == "not found: ~/Documents/report.pdf"
+
+
+def test_prose_gets_placeholder(qtbot, window, launches):
+    type_command(qtbot, window, "find Raspberry Pi Python tutorials")
+    assert launches == [] and window.run_state is RunState.IDLE
+    assert last_line(window) == "Not sure what you mean — AI routing arrives in a later stage."
+
+
+def test_unknown_word_placeholder(qtbot, window):
+    type_command(qtbot, window, "nosuchcommand")
+    assert last_line(window).startswith("`nosuchcommand` isn't an installed command, file or URL")
+
+
+def test_opener_error_shown(qtbot, window, launches, monkeypatch):
+    real_which = shutil.which
+    browsers = {"xdg-open", "brave-browser", "chromium"}
+    monkeypatch.setattr(
+        shutil, "which", lambda n, *a, **k: None if n in browsers else real_which(n, *a, **k)
+    )
+    type_command(qtbot, window, "https://github.com")
+    assert launches == []
+    assert last_line(window).startswith("no browser found")
+
+
+def test_shell_still_runs_in_pty(qtbot, window, launches):
+    text = run_command(qtbot, window, 'find . -maxdepth 0 -name "*"')
+    assert "\n.\n[exit 0 · " in text
+    assert launches == []
 
 
 @pytest.mark.parametrize(

@@ -20,3 +20,10 @@
 - [2026-09-27] Child env drops the app's API keys and sets PAGER=cat, TERM=xterm — keys never leak into commands; pagers can't hang the view
 - [2026-09-27] Removed the Stage 2 `:demo` fake job — real commands replace it
 - [2026-09-27] Generator order switched to OpenRouter `openrouter/free` → Claude API (default.yaml + config.py defaults, docs) — use the free tier first, Claude as fallback
+- [2026-09-27] Stage 4 models.py: Intent enum + strict RouteDecision (extra fields forbidden, per-intent fields) — one validated shape for detector, Jev and generator decisions
+- [2026-09-27] detector.py: builtins → URL → existing path → search prefix → app → shell, no AI, <1 ms warm — URLs, files, searches and apps work without keys or network
+- [2026-09-27] Prose heuristic keeps sentences out of the shell (`find Raspberry Pi Python tutorials` isn't run) — typed English never executes by accident
+- [2026-09-27] openers.py: open_url (browser.command → xdg-open → fallbacks, http(s) only), open_path (refuses executables), web_search (duckduckgo/google/bing/brave), app registry from aliases + .desktop files via gio launch — everything opens detached
+- [2026-09-27] GUI routes typed input through the detector; unknown input shows "Not sure what you mean — AI routing arrives in a later stage." — clear placeholder until Jev
+- [2026-09-27] Fix: `./script.sh`-style programs resolve against the session cwd, not the app's — `which()` used the process cwd after `cd`
+- [2026-09-27] Config: browser.command, search.engine/engines, more app aliases (vs code, vscode, file manager, …) — named engines and spoken app names

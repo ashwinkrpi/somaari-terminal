@@ -1,7 +1,8 @@
 """Main window: output view, prompt + command input, Run/Stop, status bar.
 
-Input goes: builtins (cd, export, …) → terminal handoff (full-screen programs, sudo) →
-PTY executor on the worker pool. One foreground command at a time.
+Input goes: builtins (cd, export, …) → detector (URL, path, search, app, shell). Shell commands
+go to the terminal handoff (full-screen programs, sudo) or the PTY executor on the worker pool;
+the rest open detached via openers. One foreground command at a time.
 """
 
 from __future__ import annotations
@@ -21,9 +22,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from somaari_ai import __version__
+from somaari_ai import __version__, openers
 from somaari_ai.builtins import Action, run_builtin
 from somaari_ai.config import AppConfig, get_config
+from somaari_ai.detector import DetectContext, detect
 from somaari_ai.executor import (
     CommandRunner,
     ExecutorError,
@@ -44,6 +46,7 @@ from somaari_ai.gui.terminal_view import (
     resolve_font,
 )
 from somaari_ai.gui.worker import JobContext, Worker, WorkerPool
+from somaari_ai.models import Intent, RouteDecision
 from somaari_ai.session import Session
 
 log = logging.getLogger(__name__)
@@ -72,6 +75,9 @@ class MainWindow(QMainWindow):
         self._job: Worker | None = None
         self._job_command = ""
         self.pool = WorkerPool(parent=self)
+        self.apps = openers.AppRegistry.from_config(self._config.applications)
+        # Read the .desktop files off the GUI thread so the first `open X` stays fast.
+        self.pool.start(Worker(lambda ctx: self.apps.warm(), name="app-index"))
         self.settings_dialog: SettingsDialog | None = None
 
         font = resolve_font(ui.font_family, ui.font_size)
@@ -163,6 +169,21 @@ class MainWindow(QMainWindow):
             return
         if self._run_builtin(command):
             return
+        ctx = DetectContext.create(self.session.cwd, self.session.env, self._config, self.apps)
+        decision = detect(command, ctx)
+        if decision is None or decision.intent in (Intent.ASK_AI, Intent.HELP):
+            self._not_sure(command.strip())
+        elif decision.intent is Intent.SHELL:
+            self.run_shell(decision.command or command)
+        elif decision.intent is Intent.UNKNOWN:
+            self.output.append_line(decision.reason, OutputKind.STDERR)
+        else:
+            try:
+                self._open(decision)
+            except openers.OpenerError as e:
+                self.output.append_line(str(e), OutputKind.STDERR)
+
+    def run_shell(self, command: str) -> None:
         reason = handoff_reason(
             command,
             self._config.terminal.handoff_programs,
@@ -172,6 +193,37 @@ class MainWindow(QMainWindow):
             self.hand_off(command, reason)
         else:
             self.start_command(command)
+
+    def _not_sure(self, text: str) -> None:
+        if len(text.split()) == 1:
+            message = f"`{text}` isn't an installed command, file or URL"
+        else:
+            message = "Not sure what you mean"
+        self.output.append_line(
+            f"{message} — AI routing arrives in a later stage.", OutputKind.SYSTEM
+        )
+
+    def _open(self, decision: RouteDecision) -> None:
+        cfg, cwd, env = self._config, self.session.cwd, self.session.env
+        if decision.intent is Intent.URL and decision.target:
+            openers.open_url(decision.target, cfg.browser, cwd, env)
+            note = f"opening {decision.target}"
+        elif decision.intent in (Intent.FILE, Intent.DIRECTORY) and decision.target:
+            path = Path(decision.target)
+            openers.open_path(path, cwd, env)
+            note = f"opening {display_path(path, Path.home())}"
+        elif decision.intent is Intent.APPLICATION and decision.application:
+            app = self.apps.find(decision.application)
+            if app is None:
+                raise openers.OpenerError(f"{decision.application} is not installed")
+            openers.launch_app(app, cwd, env)
+            note = f"launching {app.name}"
+        elif decision.intent is Intent.WEB_SEARCH and decision.search_query:
+            openers.web_search(decision.search_query, cfg.search, cfg.browser, cwd, env)
+            note = f"searching {cfg.search.engine}: {decision.search_query}"
+        else:
+            raise openers.OpenerError(f"can't open {decision.intent.value} yet")
+        self.output.append_line(note, OutputKind.SYSTEM)
 
     def _run_builtin(self, command: str) -> bool:
         result = run_builtin(command, self.session, self.input.history)

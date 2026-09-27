@@ -278,25 +278,13 @@ def test_terminal_argv_generic():
     assert argv == ["/usr/bin/xterm", "-e", "/bin/bash", "-c", "htop"]
 
 
-def test_launch_in_terminal_uses_popen(monkeypatch, session):
-    calls = []
-
-    class FakePopen:
-        def __init__(self, argv, **kwargs):
-            calls.append((argv, kwargs))
-
-        def poll(self):
-            return 0
-
+def test_launch_in_terminal_spawns_detached(monkeypatch, session, launches):
     monkeypatch.setattr(executor.shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(executor.subprocess, "Popen", FakePopen)
     launch_in_terminal("htop", session.cwd, session.env, "xfce4-terminal", "/bin/bash")
-    argv, kwargs = calls[0]
+    argv, cwd = launches[0]
     assert argv[0] == "/usr/bin/xfce4-terminal"
     assert argv[-3:] == ["/bin/bash", "-c", "htop"]
-    assert kwargs["cwd"] == session.cwd
-    assert kwargs["start_new_session"] is True
-    assert "shell" not in kwargs
+    assert cwd == session.cwd
 
 
 def test_launch_in_terminal_missing(monkeypatch, session):

@@ -12,7 +12,14 @@ from typing import Any, Literal
 
 import yaml
 from platformdirs import user_config_path, user_data_path
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 APP_NAME = "somaari-ai"
 
@@ -63,33 +70,75 @@ class TerminalConfig(_Section):
 
 
 class BrowserConfig(_Section):
-    opener: str = "xdg-open"
+    # Preferred browser command; None = the system default via xdg-open.
+    command: str | None = None
+    # Tried in order only when xdg-open itself is missing.
     fallbacks: list[str] = Field(default_factory=lambda: ["brave-browser", "chromium"])
 
 
-class SearchConfig(_Section):
-    engine_url: str = "https://duckduckgo.com/?q={query}"
-    prefixes: list[str] = Field(default_factory=lambda: ["?", "search "])
+DEFAULT_SEARCH_ENGINES = {
+    "duckduckgo": "https://duckduckgo.com/?q={query}",
+    "google": "https://www.google.com/search?q={query}",
+    "bing": "https://www.bing.com/search?q={query}",
+    "brave": "https://search.brave.com/search?q={query}",
+}
 
-    @field_validator("engine_url")
+
+class SearchConfig(_Section):
+    engine: str = "duckduckgo"
+    engines: dict[str, str] = Field(default_factory=lambda: dict(DEFAULT_SEARCH_ENGINES))
+    # Input starting with one of these is a web search; the rest is the query.
+    prefixes: list[str] = Field(
+        default_factory=lambda: ["?", "search for", "search", "google", "look up", "ddg"]
+    )
+
+    @field_validator("engines")
     @classmethod
-    def _has_query_placeholder(cls, v: str) -> str:
-        if "{query}" not in v:
-            raise ValueError("engine_url must contain {query}")
-        if not v.startswith(("https://", "http://")):
-            raise ValueError("engine_url must be an http(s) URL")
+    def _templates_valid(cls, v: dict[str, str]) -> dict[str, str]:
+        for name, url in v.items():
+            if "{query}" not in url:
+                raise ValueError(f"engine {name!r} must contain {{query}}")
+            if not url.startswith("https://"):
+                raise ValueError(f"engine {name!r} must be an https URL")
         return v
+
+    @field_validator("prefixes")
+    @classmethod
+    def _prefixes_non_empty(cls, v: list[str]) -> list[str]:
+        cleaned = [p.strip() for p in v]
+        if not all(cleaned):
+            raise ValueError("search prefixes must not be empty")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _engine_known(self) -> SearchConfig:
+        if self.engine not in self.engines:
+            raise ValueError(f"search.engine {self.engine!r} is not in search.engines")
+        return self
 
 
 class ApplicationsConfig(_Section):
+    # Spoken name (lowercase) -> command. Only used if the command is installed.
     aliases: dict[str, str] = Field(
         default_factory=lambda: {
             "files": "thunar",
+            "file manager": "thunar",
             "browser": "brave-browser",
+            "web browser": "brave-browser",
             "code": "code",
+            "vs code": "code",
+            "vscode": "code",
+            "visual studio code": "code",
+            "editor": "code",
+            "text editor": "mousepad",
             "terminal": "xfce4-terminal",
         }
     )
+
+    @field_validator("aliases")
+    @classmethod
+    def _lowercase_keys(cls, v: dict[str, str]) -> dict[str, str]:
+        return {" ".join(k.lower().split()): cmd for k, cmd in v.items()}
 
 
 class SecurityConfig(_Section):
