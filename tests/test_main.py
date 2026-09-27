@@ -17,5 +17,9 @@ def test_check_reports_invalid_config(user_config_file, capsys):
     assert "ui.font_size" in capsys.readouterr().err
 
 
-def test_no_args_exits_zero(capsys):
+def test_no_args_launches_gui(monkeypatch):
+    # Stage 2: no args now starts the GUI; stub it so the test never opens a window.
+    calls = []
+    monkeypatch.setattr("somaari_ai.app.run", lambda: calls.append(1) or 0)
     assert main([]) == 0
+    assert calls == [1]
