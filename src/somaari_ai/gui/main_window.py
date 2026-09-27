@@ -1,8 +1,10 @@
 """Main window: output view, prompt + command input, Run/Stop, status bar.
 
-Input goes: builtins (cd, export, …) → detector (URL, path, search, app, shell). Shell commands
-go to the terminal handoff (full-screen programs, sudo) or the PTY executor on the worker pool;
-the rest open detached via openers. One foreground command at a time.
+Input goes: builtins (cd, export, …) → detector (URL, path, search, app, shell). Every shell
+command then goes through security.validate(): allow runs, confirm asks first (ConfirmDialog),
+block never runs. Approved commands go to the terminal handoff (full-screen programs, sudo) or
+the PTY executor on the worker pool; the rest open detached via openers. One foreground command
+at a time.
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from somaari_ai import __version__, openers
+from somaari_ai import __version__, openers, security
 from somaari_ai.builtins import Action, run_builtin
 from somaari_ai.config import AppConfig, get_config
 from somaari_ai.detector import DetectContext, detect
@@ -33,6 +35,7 @@ from somaari_ai.executor import (
     handoff_reason,
     launch_in_terminal,
 )
+from somaari_ai.gui.confirm_dialog import ConfirmDialog
 from somaari_ai.gui.settings_dialog import SettingsDialog
 from somaari_ai.gui.terminal_view import (
     THEMES,
@@ -78,7 +81,10 @@ class MainWindow(QMainWindow):
         self.apps = openers.AppRegistry.from_config(self._config.applications)
         # Read the .desktop files off the GUI thread so the first `open X` stays fast.
         self.pool.start(Worker(lambda ctx: self.apps.warm(), name="app-index"))
+        # Load the bash parser off the GUI thread too; the first command then validates fast.
+        self.pool.start(Worker(lambda ctx: security.warm(), name="parser"))
         self.settings_dialog: SettingsDialog | None = None
+        self.confirm_dialog: ConfirmDialog | None = None
 
         font = resolve_font(ui.font_family, ui.font_size)
         self.output = TerminalView(ui.theme, self._config.terminal.scrollback_lines)
@@ -183,11 +189,46 @@ class MainWindow(QMainWindow):
             except openers.OpenerError as e:
                 self.output.append_line(str(e), OutputKind.STDERR)
 
-    def run_shell(self, command: str) -> None:
-        reason = handoff_reason(
-            command,
-            self._config.terminal.handoff_programs,
-            self._config.terminal.handoff_programs_no_args,
+    def run_shell(self, command: str, origin: security.Origin = "user") -> None:
+        """The one way into the shell: policy check, then confirmation if needed, then run."""
+        ctx = security.SecurityContext.create(
+            self.session.cwd, self.session.env, self._config.security
+        )
+        result = security.validate(command, origin, ctx)
+        if result.verdict is security.Verdict.ALLOW:
+            self._dispatch(result)
+            return
+        if result.verdict is security.Verdict.BLOCK:
+            self.output.append_line(f"blocked: {result.reasons[0]}", OutputKind.STDERR)
+        dialog = ConfirmDialog(result, self, self.output.font())
+        dialog.finished.connect(lambda code: self._on_confirm_finished(dialog, code))
+        self.confirm_dialog = dialog
+        dialog.open()
+
+    def _on_confirm_finished(self, dialog: ConfirmDialog, code: int) -> None:
+        self.confirm_dialog = None
+        dialog.deleteLater()
+        result = dialog.result
+        if result.verdict is security.Verdict.CONFIRM:
+            if code == ConfirmDialog.DialogCode.Accepted:
+                self._dispatch(result)
+            else:
+                self.output.append_line("cancelled — nothing was run", OutputKind.SYSTEM)
+                self.input.setText(result.command)  # keep it so it can be edited
+        self.input.setFocus()
+
+    def _dispatch(self, result: security.ValidationResult) -> None:
+        """Run a command the policy allowed or the user approved."""
+        command = result.command
+        # Privileged commands (sudo…, however deeply nested) need a real terminal for the password.
+        reason = (
+            "sudo"
+            if result.privileged
+            else handoff_reason(
+                command,
+                self._config.terminal.handoff_programs,
+                self._config.terminal.handoff_programs_no_args,
+            )
         )
         if reason:
             self.hand_off(command, reason)

@@ -27,3 +27,12 @@
 - [2026-09-27] GUI routes typed input through the detector; unknown input shows "Not sure what you mean — AI routing arrives in a later stage." — clear placeholder until Jev
 - [2026-09-27] Fix: `./script.sh`-style programs resolve against the session cwd, not the app's — `which()` used the process cwd after `cd`
 - [2026-09-27] Config: browser.command, search.engine/engines, more app aliases (vs code, vscode, file manager, …) — named engines and spoken app names
+- [2026-09-27] security.py: origin-aware validate() → allow/confirm/block, parsed with tree-sitter-bash; every typed shell command now goes through it — nothing reaches the shell unchecked, before any AI exists
+- [2026-09-27] Hard blocks (both origins, not overridable): rm -r/chmod -R/chown -R on /, ~, /etc… (incl. globs, `.`/`..`, $HOME, unset vars), mkfs, writes to disk devices or /boot, fork bombs, curl|wget into a shell — the classic foot-guns can't run even by accident
+- [2026-09-27] Quote/wrapper tricks see through: "r""m", \rm, /bin/rm, $'\x72m', FOO=1, sudo/env/command/exec/nice/timeout/xargs, bash -c / eval / su -c strings, find -exec, subshells, $(…) — obfuscation doesn't dodge the policy
+- [2026-09-27] User origin: sudo/doas/pkexec/su and destructive commands (rm -r/-f, dd, systemctl start…, apt install…, git reset --hard…, pip outside venv, kill -9 1) need confirmation — you stay in charge without surprises
+- [2026-09-27] AI origin: runs directly only if every part is on a read-only allowlist with no writes/substitution/&/wrappers; computed command names and unparseable AI text are blocked — ready for Stage 6+ AI output
+- [2026-09-27] Config: security.user_confirm / ai_readonly / ai_readonly_deny pattern lists, protected_paths, block_device_patterns (add-only), extra_blocked_patterns now validated — policy tunable without code
+- [2026-09-27] ConfirmDialog: origin, exact command (invisible chars shown), reasons, "Run once"/"Cancel" with Cancel default; Enter never approves; blocked commands get Close only — approving takes a deliberate click
+- [2026-09-27] Approved commands with sudo anywhere in the parse (e.g. `(sudo ls)`) hand off to the external terminal — the password prompt always has a real terminal
+- [2026-09-27] Parser warmed on the worker pool at startup; validate ~1 ms warm — GUI thread never pays the import

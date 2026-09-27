@@ -6,6 +6,7 @@ get_config() is the only accessor the rest of the app uses; nothing else reads Y
 from __future__ import annotations
 
 import functools
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -19,6 +20,13 @@ from pydantic import (
     ValidationError,
     field_validator,
     model_validator,
+)
+
+from somaari_ai.patterns import (
+    DEFAULT_AI_READONLY,
+    DEFAULT_AI_READONLY_DENY,
+    DEFAULT_USER_CONFIRM,
+    parse_pattern,
 )
 
 APP_NAME = "somaari-ai"
@@ -142,9 +150,44 @@ class ApplicationsConfig(_Section):
 
 
 class SecurityConfig(_Section):
-    # Extra hard-block patterns on top of the built-in list; config can only add, never remove.
-    extra_blocked_patterns: list[str] = Field(default_factory=list)
+    # Hard blocks are built into security.py; these lists can only add to them, never remove.
+    extra_blocked_patterns: list[str] = Field(default_factory=list)  # regexes on the raw text
+    protected_paths: list[str] = Field(default_factory=list)  # absolute or ~/…
+    block_device_patterns: list[str] = Field(default_factory=list)  # regexes on /dev paths
     confirm_user_sudo: bool = True
+    # Command patterns (syntax in patterns.py). Typed commands matching user_confirm need
+    # confirmation; AI commands run directly only if every part matches ai_readonly and
+    # none matches ai_readonly_deny.
+    user_confirm: list[str] = Field(default_factory=lambda: list(DEFAULT_USER_CONFIRM))
+    ai_readonly: list[str] = Field(default_factory=lambda: list(DEFAULT_AI_READONLY))
+    ai_readonly_deny: list[str] = Field(default_factory=lambda: list(DEFAULT_AI_READONLY_DENY))
+
+    @field_validator("extra_blocked_patterns", "block_device_patterns")
+    @classmethod
+    def _regexes_compile(cls, v: list[str]) -> list[str]:
+        for pattern in v:
+            if not pattern.strip():
+                raise ValueError("patterns must not be empty")
+            try:
+                re.compile(pattern)
+            except re.error as e:
+                raise ValueError(f"invalid regex {pattern!r}: {e}") from e
+        return v
+
+    @field_validator("protected_paths")
+    @classmethod
+    def _paths_absolute(cls, v: list[str]) -> list[str]:
+        for path in v:
+            if not (path.startswith("/") or path == "~" or path.startswith("~/")):
+                raise ValueError(f"protected path {path!r} must be absolute or start with ~/")
+        return v
+
+    @field_validator("user_confirm", "ai_readonly", "ai_readonly_deny")
+    @classmethod
+    def _patterns_parse(cls, v: list[str]) -> list[str]:
+        for pattern in v:
+            parse_pattern(pattern)  # ValueError names the bad entry
+        return v
 
 
 class JevConfig(_Section):
