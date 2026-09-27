@@ -1,0 +1,64 @@
+# somaari-ai default configuration.
+# Override any key in ~/.config/somaari-ai/config.yaml (nested sections merge; lists replace).
+# Unknown keys are rejected. Jev thresholds live in code (ai/jev_questions.py), not here.
+
+router:
+  ai_routing: true          # false = deterministic routing only (no Jev)
+  timeout_s: 8.0
+
+terminal:
+  shell: bash               # shell used by the PTY executor
+  handoff_terminal: xfce4-terminal
+  scrollback_lines: 5000
+  stop_grace_s: 2.0         # SIGINT -> SIGTERM -> SIGKILL spacing
+
+browser:
+  opener: xdg-open
+  fallbacks: [brave-browser, chromium]
+
+search:
+  engine_url: "https://duckduckgo.com/?q={query}"
+  prefixes: ["?", "search "]
+
+applications:
+  aliases:
+    files: thunar
+    browser: brave-browser
+    code: code
+    terminal: xfce4-terminal
+
+security:
+  extra_blocked_patterns: []   # adds to the built-in hard-block list; cannot remove from it
+  confirm_user_sudo: true
+
+jev:
+  enabled: true
+  timeout_s: 5.0
+
+generator:
+  providers: [anthropic, openrouter]   # tried in order
+  models:                              # TODO Stage 8: confirm ids in provider docs
+    anthropic: null
+    openrouter: null
+  timeout_s: 20.0
+  max_tokens: 512
+
+ollama:
+  enabled: false            # optional; detected, never started, never pulls models
+  host: "http://localhost:11434"
+  model: "qwen2.5-coder:3b"
+  timeout_s: 60.0
+
+privacy:
+  allow_cloud: true         # false = no Claude/OpenRouter/Jev calls
+
+logging:
+  enabled: true
+  level: INFO
+  max_bytes: 1000000
+  backup_count: 3
+
+ui:
+  font_family: Monospace
+  font_size: 11
+  theme: dark

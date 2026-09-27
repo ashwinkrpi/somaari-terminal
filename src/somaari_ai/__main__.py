@@ -1,0 +1,51 @@
+"""Entry point: `somaari-ai` / `python -m somaari_ai`."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from somaari_ai import __version__
+from somaari_ai.config import ConfigError, app_paths, get_config
+
+
+def _check() -> int:
+    paths = app_paths()
+
+    def status(p) -> str:
+        return "exists" if p.exists() else "not present"
+
+    print(f"somaari-ai {__version__}")
+    print(f"default config : {paths.default_config} ({status(paths.default_config)})")
+    print(f"user config    : {paths.config_file} ({status(paths.config_file)})")
+    print(f"data dir       : {paths.data_dir} ({status(paths.data_dir)})")
+    print(f"log dir        : {paths.log_dir} ({status(paths.log_dir)})")
+    print(f"history dir    : {paths.history_dir} ({status(paths.history_dir)})")
+    try:
+        cfg = get_config()
+    except ConfigError as e:
+        print(f"config         : INVALID\n{e}", file=sys.stderr)
+        return 2
+    log_state = f"on, {cfg.logging.level}" if cfg.logging.enabled else "off"
+    print(
+        f"config         : OK (logging {log_state}"
+        f", cloud {'allowed' if cfg.privacy.allow_cloud else 'off'}"
+        f", ollama {'enabled' if cfg.ollama.enabled else 'off'})"
+    )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="somaari-ai", description="Smart terminal for the Pi.")
+    parser.add_argument("--check", action="store_true", help="print resolved paths and exit")
+    parser.add_argument("--version", action="version", version=f"somaari-ai {__version__}")
+    args = parser.parse_args(argv)
+
+    if args.check:
+        return _check()
+    print("somaari-ai: the GUI arrives in Stage 2. Use --check for now.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
