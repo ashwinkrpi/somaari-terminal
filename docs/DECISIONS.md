@@ -114,11 +114,58 @@ Running log of non-obvious design choices. Format: date — decision — reason.
 - 2026-09-27 — `Worker(on_cancel=…)` hook. — The executor blocks in `select()`, not `ctx.sleep()`;
   the hook wakes it via `CommandRunner.stop()` for both the Stop button and window close.
 
+## Detector and openers (Stage 4)
+
+- 2026-09-27 — `detect()` order: builtins → URL → existing path → search prefix → application →
+  shell → None. Verbs `open/show/visit` and `open/launch/start` are claimed up front; an unresolved
+  `open X` returns None instead of falling to the shell. — On this Pi `/usr/bin/open` is xdg-open, and
+  `look`/`who` are real commands: without claiming verbs, `open Firefox` or `look up x` would run.
+- 2026-09-27 — Shell decisions carry `source="user"`; everything else `source="detector"`. — The command
+  text is exactly what was typed; Stage 5's origin-aware policy keys on it.
+- 2026-09-27 — `RouteDecision` is `strict`, `extra="forbid"`, frozen, with per-intent required fields;
+  url targets must be http(s). — The same model will validate Jev/generator output; strict mode still
+  accepts enum strings from JSON (`model_validate_json`).
+- 2026-09-27 — Bare domains need a TLD from a curated list that leaves out file extensions (md, py, sh,
+  so, rs, pl, zip, mov). An existing path always beats a URL. localhost/IPv4 only with a port or path.
+  — `README.md` or `setup.py` must never open a website; a bare IP may be a ping target.
+- 2026-09-27 — Bare paths (no verb) are opened only if they exist, aren't executable files and their
+  first word isn't a command on PATH. Verb forms also try `~/X` and a case-insensitive name in cwd,
+  then home; a path-like argument that doesn't exist gives `not found: …`, never a guess. — A folder
+  named `git` must not hijack `git status`; `./script.sh` runs; `open downloads` finds `~/Downloads`.
+- 2026-09-27 — Prose heuristic (`looks_like_prose`): after the program, tokens with flags, paths,
+  globs, digits, quotes, operators, existing paths, ≤2-char words or a known subcommand are
+  shell-like; alphabetic words are "plain". Prose if the input ends with `word?`, or ≥2 plain words
+  include a stopword, or ≥3 plain words include a Capitalised one, or 3 plain words in a row. Programs
+  that take names (ls, cp, grep, …) or a known subcommand (`apt install`) only use the stopword/`?`
+  rules; free-text programs (echo, printf, …) are never checked. — `find Raspberry Pi Python
+  tutorials` is prose and `find . -name '*.py'` is shell; `apt install htop vim curl git` stays shell.
+  When unsure, the line is left to Jev rather than run: a missed command is a retype, a sentence
+  run as a command could do damage.
+- 2026-09-27 — Program names containing `/` are resolved against the session cwd, not with
+  `shutil.which`. — `which("./x")` checks the process cwd, which differs from the session's after `cd`.
+- 2026-09-27 — App registry = config aliases (only if the command is installed) + `.desktop` entries
+  from `$XDG_DATA_HOME/applications` and `$XDG_DATA_DIRS/*/applications` (one directory each, not
+  recursive), matched by Name, file id, or a first word that only one app has (`brave`). Hidden,
+  NoDisplay, Terminal=true and uninstalled (TryExec/Exec) entries are skipped. Desktop apps start with
+  `gio launch <file>`. The index (~100 files, ~80 ms cold) is built on a worker at startup. — Covers
+  apps without aliases; `gio` handles Exec field codes correctly.
+- 2026-09-27 — `open_path` refuses executable files and `.desktop` files; `open_url` only takes
+  http(s). All launches go through `openers.spawn_detached` (own session, no stdio, no shell, reaped
+  later). — xdg-open must never run code; one place to mock in tests (autouse conftest fixture).
+- 2026-09-27 — Config: `browser.opener` → `browser.command` (null = xdg-open; `fallbacks` only when
+  xdg-open is missing); `search.engine_url` → `search.engine` + `search.engines`
+  (duckduckgo/google/bing/brave, https only); prefixes have no trailing spaces. — Named engines are
+  easier to switch; no user config existed yet, so nothing breaks.
+- 2026-09-27 — `which` lookups are injectable and resolved per call (`which_fn=None` →
+  `shutil.which`). — Tests control what counts as installed; results don't depend on this Pi.
+
 ## Deferred
 
 - Persistent history (history.py), Tab completion, real settings dialog content, live Jev status —
   later stages; Stage 2 only reserves the hooks.
-- `models.py`, detector, openers, security, router, context, history — Stages 4–9.
+- security, router, context, history — Stages 5–9.
+- Detector: Jev for inputs it returns None for (`open the README`, prose), ask_ai/help intents,
+  XDG user-dir bookmarks (`xdg-user-dir DOWNLOAD`), fuzzy app/file names — Stage 6+.
 - Executor: typing into a running command (stdin forwarding), resize/SIGWINCH while running,
   managing background jobs, `cd` inside compound commands persisting, `history -c`. Stage 3 hands
   interactive programs off instead.

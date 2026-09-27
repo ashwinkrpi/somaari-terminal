@@ -16,18 +16,30 @@ terminal:
   stop_grace_s: 2.0         # SIGINT -> SIGTERM -> SIGKILL spacing
 
 browser:
-  opener: xdg-open
-  fallbacks: [brave-browser, chromium]
+  command: null             # preferred browser, e.g. brave-browser; null = system default (xdg-open)
+  fallbacks: [brave-browser, chromium]   # only used if xdg-open is missing
 
 search:
-  engine_url: "https://duckduckgo.com/?q={query}"
-  prefixes: ["?", "search "]
+  engine: duckduckgo        # one of the keys under engines
+  engines:
+    duckduckgo: "https://duckduckgo.com/?q={query}"
+    google: "https://www.google.com/search?q={query}"
+    bing: "https://www.bing.com/search?q={query}"
+    brave: "https://search.brave.com/search?q={query}"
+  prefixes: ["?", "search for", "search", "google", "look up", "ddg"]
 
 applications:
-  aliases:
+  aliases:                  # name you type (open/launch/start X) -> command; used only if installed
     files: thunar
+    file manager: thunar
     browser: brave-browser
+    web browser: brave-browser
     code: code
+    vs code: code
+    vscode: code
+    visual studio code: code
+    editor: code
+    text editor: mousepad
     terminal: xfce4-terminal
 
 security:

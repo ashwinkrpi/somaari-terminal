@@ -32,8 +32,13 @@ somaari-ai builtins:
   clear             clear the output (also Ctrl+L)
   exit              close somaari-ai (also Ctrl+D on an empty line)
   help              this text
-Anything else runs in the shell. Full-screen programs (htop, vim, less, …) and sudo
-open in a separate terminal window.
+Also understood:
+  https://github.com, docs.python.org/3   open in the browser (also `open github.com`)
+  ~/Downloads, report.pdf                 open with the default app (also `open downloads`)
+  search raspberry pi, ? gpio pins        web search (also `search for`, `google`, `look up`)
+  open vs code, launch files              start an installed application
+Shell commands run here. Full-screen programs (htop, vim, less, …) and sudo open in a
+separate terminal window.
 Keys: Enter run · Up/Down history · Ctrl+C stop · Ctrl+Shift+C/V copy/paste"""
 
 
