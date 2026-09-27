@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import getpass
 import socket
+from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
 
@@ -12,12 +13,15 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontDatabase,
+    QFontMetrics,
     QGuiApplication,
     QKeyEvent,
     QTextCharFormat,
     QTextCursor,
 )
 from PySide6.QtWidgets import QApplication, QLineEdit, QPlainTextEdit, QWidget
+
+from somaari_ai.ansi import AnsiParser, CarriageReturn
 
 
 class OutputKind(StrEnum):
@@ -51,6 +55,46 @@ THEMES: dict[str, dict[str, str]] = {
         OutputKind.AI: "#8b3d8f",
         OutputKind.PROMPT: "#0b7a63",
     },
+}
+
+# ANSI colours 0–15 (black, red, green, yellow, blue, magenta, cyan, white, then bright).
+ANSI_PALETTES: dict[str, list[str]] = {
+    "dark": [
+        "#3b3b3b",
+        "#cd3131",
+        "#0dbc79",
+        "#e5e510",
+        "#2472c8",
+        "#bc3fbc",
+        "#11a8cd",
+        "#e5e5e5",
+        "#8a8a8a",
+        "#f14c4c",
+        "#23d18b",
+        "#f5f543",
+        "#3b8eea",
+        "#d670d6",
+        "#29b8db",
+        "#ffffff",
+    ],
+    "light": [
+        "#000000",
+        "#cd3131",
+        "#00a060",
+        "#949800",
+        "#0451a5",
+        "#bc05bc",
+        "#0598bc",
+        "#555555",
+        "#666666",
+        "#cd3131",
+        "#14ce14",
+        "#b5ba00",
+        "#0451a5",
+        "#bc05bc",
+        "#0598bc",
+        "#a5a5a5",
+    ],
 }
 
 _MODS = (
@@ -100,17 +144,21 @@ def current_host() -> str:
     return socket.gethostname().split(".")[0] or "localhost"
 
 
-def format_prompt(user: str, host: str, cwd: Path, home: Path) -> str:
-    """`user@host:~/path $`, with the home dir shown as ~ (like bash's \\u@\\h:\\w)."""
-    shown = str(cwd)
+def display_path(path: Path, home: Path) -> str:
+    """The path with the home directory shown as ~ (like bash's \\w)."""
     if home != Path(home.anchor):
         try:
-            rel = cwd.relative_to(home)
+            rel = path.relative_to(home)
         except ValueError:
             pass
         else:
-            shown = "~" if rel == Path(".") else f"~/{rel.as_posix()}"
-    return f"{user}@{host}:{shown} $"
+            return "~" if rel == Path(".") else f"~/{rel.as_posix()}"
+    return str(path)
+
+
+def format_prompt(user: str, host: str, cwd: Path, home: Path) -> str:
+    """`user@host:~/path $`, with the home dir shown as ~ (like bash's \\u@\\h:\\w)."""
+    return f"{user}@{host}:{display_path(cwd, home)} $"
 
 
 class TerminalView(QPlainTextEdit):
@@ -125,29 +173,95 @@ class TerminalView(QPlainTextEdit):
         self.setMaximumBlockCount(scrollback_lines)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self._key_target: QWidget | None = None
-        colors = THEMES[theme]
-        self._formats: dict[OutputKind, QTextCharFormat] = {}
-        for kind in OutputKind:
-            fmt = QTextCharFormat()
-            fmt.setForeground(QColor(colors[kind]))
-            self._formats[kind] = fmt
+        self._colors = THEMES[theme]
+        self._palette = ANSI_PALETTES[theme]
+        self._formats: dict[tuple[OutputKind, int | None, bool], QTextCharFormat] = {}
+        self._parsers: dict[OutputKind, AnsiParser] = {}
+        self._overwrite_line = False  # a \r was seen: the next text replaces the current line
 
     def set_key_target(self, widget: QWidget) -> None:
         self._key_target = widget
 
-    def append(self, text: str, kind: OutputKind = OutputKind.STDOUT) -> None:
-        """Insert raw text at the end (for streamed chunks). Keeps the view pinned if at bottom."""
-        bar = self.verticalScrollBar()
-        at_bottom = bar.value() >= bar.maximum() - 2
+    def char_format(
+        self, kind: OutputKind, fg: int | None = None, bold: bool = False
+    ) -> QTextCharFormat:
+        key = (OutputKind(kind), fg, bold)
+        fmt = self._formats.get(key)
+        if fmt is None:
+            fmt = QTextCharFormat()
+            fmt.setForeground(QColor(self._palette[fg] if fg is not None else self._colors[kind]))
+            if bold:
+                fmt.setFontWeight(QFont.Weight.Bold)
+            self._formats[key] = fmt
+        return fmt
+
+    def _insert(self, text: str, fmt: QTextCharFormat) -> None:
         cursor = QTextCursor(self.document())
         cursor.movePosition(QTextCursor.MoveOperation.End)
-        cursor.insertText(text, self._formats[OutputKind(kind)])
-        if at_bottom:
-            bar.setValue(bar.maximum())
+        if self._overwrite_line:
+            self._overwrite_line = False
+            if not text.startswith("\n"):
+                cursor.movePosition(
+                    QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor
+                )
+                cursor.removeSelectedText()
+        cursor.insertText(text, fmt)
+
+    def _pinned(self) -> Callable[[], None]:
+        """Call before inserting; call the result after to stay pinned if we were at the bottom."""
+        bar = self.verticalScrollBar()
+        at_bottom = bar.value() >= bar.maximum() - 2
+        return lambda: bar.setValue(bar.maximum()) if at_bottom else None
+
+    def append(self, text: str, kind: OutputKind = OutputKind.STDOUT) -> None:
+        """Insert plain text at the end. Keeps the view pinned if it was at the bottom."""
+        repin = self._pinned()
+        self._overwrite_line = False
+        self._insert(text, self.char_format(kind))
+        repin()
 
     def append_line(self, text: str, kind: OutputKind = OutputKind.STDOUT) -> None:
-        """Append text as its own line."""
-        self.append(text if self.document().isEmpty() else "\n" + text, kind)
+        """Append text as its own line (starts a new line unless already at a line start)."""
+        self.append(text if self.at_line_start() else "\n" + text, kind)
+
+    def at_line_start(self) -> bool:
+        return self.document().isEmpty() or self.document().lastBlock().text() == ""
+
+    def feed(self, text: str, kind: OutputKind = OutputKind.STDOUT) -> None:
+        """Insert streamed program output: ANSI colours applied, \r redraws the current line."""
+        kind = OutputKind(kind)
+        parser = self._parsers.setdefault(kind, AnsiParser())
+        self._render(parser.feed(text), kind)
+
+    def end_stream(self) -> None:
+        """A command finished: flush held-back bytes and reset colour state."""
+        for kind, parser in self._parsers.items():
+            self._render(parser.flush(), kind)
+        self._parsers.clear()
+        self._overwrite_line = False
+
+    def _render(self, tokens: list, kind: OutputKind) -> None:
+        if not tokens:
+            return
+        repin = self._pinned()
+        for token in tokens:
+            if isinstance(token, CarriageReturn):
+                self._overwrite_line = True
+            else:
+                self._insert(token.text, self.char_format(kind, token.fg, token.bold))
+        repin()
+
+    def clear(self) -> None:
+        super().clear()
+        self._overwrite_line = False
+
+    def columns_rows(self) -> tuple[int, int]:
+        """How many characters fit in the visible area (for the PTY window size)."""
+        metrics = QFontMetrics(self.font())
+        width = max(metrics.horizontalAdvance("M"), 1)
+        height = max(metrics.lineSpacing(), 1)
+        view = self.viewport().size()
+        return max(view.width() // width, 20), max(view.height() // height, 5)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt override)
         mods, key = key_mods(event), event.key()

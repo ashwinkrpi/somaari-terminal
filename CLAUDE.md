@@ -20,7 +20,7 @@ Names: app/command/repo/XDG dirs/.desktop = `somaari-ai`; Python package = `soma
 - No hard-coded user/home/host in app code — Path.home(), platformdirs, config.
 - Config only via config.get_config(). Jev questions/thresholds only in ai/jev_questions.py.
 - Jev: official TypeSafe SDK + skill; read https://docs.typesafe.ai/llms.txt first; never invent API fields.
-- AI generator: Claude API first, OpenRouter fallback; Ollama optional, off by default — detect it, never start it or pull models. Verify model ids in provider docs.
+- AI generator: OpenRouter `openrouter/free` first, Claude API fallback; Ollama optional, off by default — detect it, never start it or pull models. Verify model ids in provider docs.
 - Keys only in .env (TYPESAFE_API_KEY, ANTHROPIC_API_KEY, OPENROUTER_API_KEY). Never ask me to paste them.
 - Core, ai/ and security.py never import GUI. Pydantic models at boundaries, extra fields forbidden.
 

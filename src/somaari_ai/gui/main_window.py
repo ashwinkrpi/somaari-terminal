@@ -1,7 +1,7 @@
 """Main window: output view, prompt + command input, Run/Stop, status bar.
 
-Stage 2: commands are echoed, not executed. `:demo` runs a fake streaming job on the
-worker pool to show the GUI stays responsive (removed when real execution arrives).
+Input goes: builtins (cd, export, …) → terminal handoff (full-screen programs, sudo) →
+PTY executor on the worker pool. One foreground command at a time.
 """
 
 from __future__ import annotations
@@ -22,7 +22,15 @@ from PySide6.QtWidgets import (
 )
 
 from somaari_ai import __version__
+from somaari_ai.builtins import Action, run_builtin
 from somaari_ai.config import AppConfig, get_config
+from somaari_ai.executor import (
+    CommandRunner,
+    ExecutorError,
+    Stream,
+    handoff_reason,
+    launch_in_terminal,
+)
 from somaari_ai.gui.settings_dialog import SettingsDialog
 from somaari_ai.gui.terminal_view import (
     THEMES,
@@ -31,19 +39,20 @@ from somaari_ai.gui.terminal_view import (
     TerminalView,
     current_host,
     current_user,
+    display_path,
     format_prompt,
     resolve_font,
 )
-from somaari_ai.gui.worker import Worker, WorkerPool, demo_job
+from somaari_ai.gui.worker import JobContext, Worker, WorkerPool
+from somaari_ai.session import Session
 
 log = logging.getLogger(__name__)
-
-DEMO_COMMAND = ":demo"
 
 
 class RunState(StrEnum):
     IDLE = "Idle"
     RUNNING = "Running"
+    STOPPING = "Stopping…"
 
 
 class MainWindow(QMainWindow):
@@ -59,9 +68,9 @@ class MainWindow(QMainWindow):
 
         self._user = current_user()
         self._host = current_host()
-        self._cwd = Path.cwd()
+        self.session = Session.create()
         self._job: Worker | None = None
-        self.demo_duration_s = 3.0
+        self._job_command = ""
         self.pool = WorkerPool(parent=self)
         self.settings_dialog: SettingsDialog | None = None
 
@@ -110,13 +119,11 @@ class MainWindow(QMainWindow):
         self.settings_button.clicked.connect(self.open_settings)
 
         self._apply_theme(ui.theme)
-        self.set_cwd(self._cwd)
+        self.set_cwd(self.session.cwd)
         self.set_run_state(RunState.IDLE)
         self.set_ai_status(False)
         self.output.append_line(
-            f"somaari-ai {__version__} — commands are echoed, not executed yet. "
-            f"Type {DEMO_COMMAND} for a fake 3-second job.",
-            OutputKind.SYSTEM,
+            f"somaari-ai {__version__} — type a shell command, or `help`.", OutputKind.SYSTEM
         )
         self.input.setFocus()
 
@@ -124,7 +131,7 @@ class MainWindow(QMainWindow):
 
     @property
     def run_state(self) -> RunState:
-        return RunState.RUNNING if self._job is not None else RunState.IDLE
+        return RunState(self.status_label.text())
 
     def set_run_state(self, state: RunState) -> None:
         self.status_label.setText(state.value)
@@ -133,8 +140,11 @@ class MainWindow(QMainWindow):
     def set_ai_status(self, jev_ok: bool) -> None:
         self.ai_label.setText("AI: Jev ok" if jev_ok else "AI: Jev offline")
 
+    @property
+    def cwd(self) -> Path:
+        return self.session.cwd
+
     def set_cwd(self, cwd: Path) -> None:
-        self._cwd = cwd
         self.prompt_label.setText(format_prompt(self._user, self._host, cwd, Path.home()))
 
     # --- actions ---------------------------------------------------------------------------
@@ -142,33 +152,112 @@ class MainWindow(QMainWindow):
     def _on_submit(self, command: str) -> None:
         self.output.append_line(f"{self.prompt_label.text()} {command}", OutputKind.PROMPT)
         self.command_submitted.emit(command)
-        stripped = command.strip()
-        if stripped == DEMO_COMMAND:
-            self.start_demo_job()
-        elif stripped:
-            self.output.append_line(command, OutputKind.STDOUT)
-
-    def start_demo_job(self) -> None:
-        if self._job is not None:
-            self.output.append_line("a job is already running", OutputKind.STDERR)
+        if not command.strip():
             return
-        duration = self.demo_duration_s
-        worker = Worker(lambda ctx: demo_job(ctx, duration_s=duration), name="demo")
-        worker.signals.output.connect(
-            lambda text, kind: self.output.append_line(text, OutputKind(kind))
+        if self._job is not None:
+            self.output.append_line(
+                f"busy: `{self._job_command}` is still running — press Stop or Ctrl+C first",
+                OutputKind.SYSTEM,
+            )
+            self.input.setText(command)  # refuse, but keep what they typed
+            return
+        if self._run_builtin(command):
+            return
+        reason = handoff_reason(
+            command,
+            self._config.terminal.handoff_programs,
+            self._config.terminal.handoff_programs_no_args,
         )
-        worker.signals.failed.connect(lambda msg: self.output.append_line(msg, OutputKind.STDERR))
+        if reason:
+            self.hand_off(command, reason)
+        else:
+            self.start_command(command)
+
+    def _run_builtin(self, command: str) -> bool:
+        result = run_builtin(command, self.session, self.input.history)
+        if result is None:
+            return False
+        for text, kind in result.lines:
+            self.output.append_line(text, OutputKind(kind))
+        if result.cwd_changed:
+            self.set_cwd(self.session.cwd)
+        if result.action is Action.CLEAR:
+            self.output.clear()
+        elif result.action is Action.EXIT:
+            self.close()
+        return True
+
+    def hand_off(self, command: str, reason: str) -> None:
+        term = self._config.terminal
+        try:
+            launch_in_terminal(
+                command,
+                self.session.cwd,
+                self.session.env,
+                term.handoff_terminal,
+                term.shell,
+                hold=reason == "sudo",
+            )
+        except ExecutorError as e:
+            self.output.append_line(str(e), OutputKind.STDERR)
+            return
+        why = "it may ask for a password" if reason == "sudo" else "it is full-screen/interactive"
+        where = display_path(self.session.cwd, Path.home())
+        self.output.append_line(
+            f"opened in {term.handoff_terminal} ({where}) — {why}", OutputKind.SYSTEM
+        )
+
+    def start_command(self, command: str) -> None:
+        columns, rows = self.output.columns_rows()
+        runner = CommandRunner(
+            command,
+            self.session.cwd,
+            self.session.env,
+            shell=self._config.terminal.shell,
+            stop_grace_s=self._config.terminal.stop_grace_s,
+            columns=columns,
+            rows=rows,
+        )
+
+        def job(ctx: JobContext) -> None:
+            result = runner.run(
+                lambda text, stream: ctx.emit(
+                    text, OutputKind.STDERR if stream is Stream.STDERR else OutputKind.STDOUT
+                )
+            )
+            ctx.emit(result.footer(), OutputKind.SYSTEM)
+
+        worker = Worker(job, name=command, on_cancel=runner.stop)
+        worker.signals.output.connect(self._on_job_output)
+        worker.signals.failed.connect(self._on_job_failed)
         worker.signals.done.connect(self._on_job_done)
+        if not self.output.at_line_start():
+            self.output.append("\n")  # output starts below the echoed prompt line
         self._job = worker
+        self._job_command = command
         self.set_run_state(RunState.RUNNING)
         self.pool.start(worker)
 
+    def _on_job_output(self, text: str, kind: str) -> None:
+        if kind == OutputKind.SYSTEM:  # the footer
+            self.output.end_stream()
+            self.output.append_line(text, OutputKind.SYSTEM)
+        else:
+            self.output.feed(text, OutputKind(kind))
+
+    def _on_job_failed(self, message: str) -> None:
+        self.output.end_stream()
+        self.output.append_line(message, OutputKind.STDERR)
+
     def _on_job_done(self) -> None:
+        self.output.end_stream()
         self._job = None
+        self._job_command = ""
         self.set_run_state(RunState.IDLE)
 
     def _on_stop(self) -> None:
-        if self._job is not None:
+        if self._job is not None and self.run_state is RunState.RUNNING:
+            self.set_run_state(RunState.STOPPING)
             self._job.cancel()
 
     def copy_selection(self) -> None:
@@ -183,8 +272,9 @@ class MainWindow(QMainWindow):
         self.settings_dialog.open()
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt override)
-        grace_ms = int(self._config.terminal.stop_grace_s * 1000)
-        if not self.pool.shutdown(grace_ms):
+        # Enough for the full SIGINT → SIGTERM → SIGKILL escalation.
+        wait_ms = int((2 * self._config.terminal.stop_grace_s + 1) * 1000)
+        if not self.pool.shutdown(wait_ms):
             log.warning("background jobs still running at close")
         super().closeEvent(event)
 

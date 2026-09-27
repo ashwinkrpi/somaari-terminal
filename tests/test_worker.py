@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from somaari_ai.gui.terminal_view import OutputKind
-from somaari_ai.gui.worker import Worker, WorkerPool, demo_job
+from somaari_ai.gui.worker import Worker, WorkerPool
 
 
 @pytest.fixture
@@ -57,18 +59,34 @@ def test_failure_is_reported_redacted(qtbot, pool):
     assert events[-1] == ("done",)
 
 
-def test_cancel_stops_demo_job_early(qtbot, pool):
-    worker = Worker(lambda ctx: demo_job(ctx, duration_s=10.0, lines=2))
+def sleepy_job(ctx, duration_s=10.0):
+    if not ctx.sleep(duration_s):
+        ctx.emit("job stopped", OutputKind.SYSTEM)
+        return 0
+    return 1
+
+
+def test_cancel_stops_job_early(qtbot, pool):
+    worker = Worker(sleepy_job)
     events = collect(worker)
     pool.start(worker)
     with qtbot.waitSignal(worker.signals.done, timeout=2000):
         pool.cancel_all()
-    assert ("out", "demo job stopped", "system") in events
+    assert ("out", "job stopped", "system") in events
     assert ("cancelled",) in events
     assert not any(e[0] == "finished" for e in events)
 
 
+def test_cancel_calls_on_cancel_hook(qtbot, pool):
+    released = threading.Event()
+    worker = Worker(lambda ctx: released.wait(5), on_cancel=released.set)
+    pool.start(worker)
+    with qtbot.waitSignal(worker.signals.done, timeout=2000):
+        worker.cancel()
+    assert released.is_set()
+
+
 def test_shutdown_waits_for_jobs(qtbot):
     pool = WorkerPool()
-    pool.start(Worker(lambda ctx: demo_job(ctx, duration_s=10.0)))
+    pool.start(Worker(sleepy_job))
     assert pool.shutdown(2000) is True

@@ -6,8 +6,8 @@ Read this when working on routing, security, AI or the executor. Update it as th
   (URL, existing path, search prefix, app alias, clear shell command) → Jev.
 - **Jev** answers a Choice (intent) + Noul (destructive risk) in one call, and a Choice over real
   candidates Python gathers (files, folders, apps). It can never invent a path.
-- **Generator:** Claude API (primary) → OpenRouter (fallback on timeout/5xx/rate limit), behind
-  `privacy.allow_cloud`. Ollama is optional and off by default (RAM); detected, never started.
+- **Generator:** OpenRouter `openrouter/free` (primary; random free model per request) → Claude API
+  (fallback on timeout/429/5xx or invalid JSON after one retry), behind `privacy.allow_cloud`. Ollama is optional and off by default (RAM); detected, never started.
   Turns natural-language shell requests into one proposed command; `ask_ai` answers text only — no execution.
 - **Capability-aware routing:** if no generator is available, `shell_request`/`ask_ai` are not routed;
   the user gets "No AI generator available" and the chooser.
@@ -17,10 +17,14 @@ Read this when working on routing, security, AI or the executor. Update it as th
   - hard-block list: never runs, even with confirmation
 - **Executor:** PTY + new process group. Stop = SIGINT → SIGTERM → SIGKILL to the group.
   Full-screen/interactive programs and sudo password prompts hand off to xfce4-terminal.
-- **Layout:** src/somaari_ai/ (core), src/somaari_ai/ai/ (Jev, generator, Anthropic, OpenRouter, Ollama),
+  Input order in the GUI: builtins.py (simple lines only; per-window `Session` cwd/env) → handoff
+  check → `CommandRunner` (executor.py) on the worker pool. stdout and stderr use separate PTYs;
+  exit via pidfd, stop via a self-pipe, so nothing polls. Core modules (session, builtins, ansi,
+  executor) import no Qt.
+- **Layout:** src/somaari_ai/ (core), src/somaari_ai/ai/ (Jev, generator, OpenRouter, Anthropic, Ollama),
   src/somaari_ai/gui/. GUI imports core, never the reverse.
 - **Paths:** user config `~/.config/somaari-ai/config.yaml`; data/logs/history `~/.local/share/somaari-ai/`.
   Repo on the dev Pi: `~/code/ai-projects/somaari-ai` — app code and scripts must never depend on this location.
-- **Stack:** Python 3.11+, PySide6-Essentials 6.8.x (pinned — glibc 2.36 on this Pi), pydantic v2, PyYAML,
-  python-dotenv, platformdirs, TypeSafe SDK, anthropic SDK, httpx (OpenRouter/Ollama), bashlex (if chosen),
+- **Stack:** Python 3.11+, PySide6 6.8.x (pinned — glibc 2.36 on this Pi), pydantic v2, PyYAML,
+  python-dotenv, platformdirs, TypeSafe SDK, httpx (OpenRouter/Ollama), anthropic SDK (fallback, lazy), bashlex (if chosen),
   ruff, pytest, pytest-qt. No database. X11 session.

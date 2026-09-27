@@ -21,9 +21,9 @@ The original spec expected Jev to return a full JSON object with a generated `co
 | Which intent is this? (shell / url / file / app / web_search / ask_ai / help / unknown) | **Jev** — Choice question |
 | Which file / folder / app does "the README" or "the PDF I downloaded yesterday" mean? | **Jev** — Choice over a closed list of real candidates that Python collects |
 | Does this look destructive? | **Jev** — Noul, advisory only; can escalate to confirmation, never relax the policy |
-| Turn "show me what's using the most memory" into an actual command | **An LLM** — Claude API first, OpenRouter as fallback; Ollama optional and off for now |
+| Turn "show me what's using the most memory" into an actual command | **An LLM** — OpenRouter free router (`openrouter/free`) first, Claude API as fallback; Ollama optional and off for now |
 | Extract the search query from "search for X" | **Deterministic code** first, LLM only if needed |
-| Summarise / explain text (`ask_ai`) | **Same generator chain** — Claude → OpenRouter (→ Ollama if enabled) |
+| Summarise / explain text (`ask_ai`) | **Same generator chain** — OpenRouter free → Claude (→ Ollama if enabled) |
 
 A nice side effect: because Jev only ever picks from options *we* supply, it structurally cannot invent a file path, URL or app name.
 
@@ -71,7 +71,8 @@ The original put the security layer at milestone 10, after the AI was already wi
 - **PySide6 works, but only up to 6.8.x** because this Pi has glibc 2.36. Pin it so a later `pip install -U` can't break the app.
 - **Memory is tight:** about 2.4 GiB free with swap already in use, alongside n8n and Docker. Keep the app lean (Qt baseline is ~48 MB) and lazy-import everything else.
 - **Ollama is off, and stays optional.** A 3B model would push the Pi into swap. The app must detect whether Ollama is running, show "Ollama: off" or "not running", and never try to start it or pull models.
-- **AI generation uses the cloud for now:** Claude API as the primary provider, OpenRouter as the fallback. This means the text of natural-language requests leaves the Pi (Jev already sends it to TypeSafe). A `privacy.allow_cloud` switch turns that off; then only deterministic routing and Jev work.
+- **AI generation uses the cloud for now:** OpenRouter's Free Models Router (`openrouter/free`) is primary and the Claude API is the fallback. This means the text of natural-language requests leaves the Pi (Jev already sends it to TypeSafe). A `privacy.allow_cloud` switch turns that off; then only deterministic routing and Jev work.
+- **`openrouter/free` picks a free model at random per request.** Quality, speed and JSON discipline will vary from call to call, free tiers are rate-limited, and some free providers may log prompts. So the app requests structured output, validates strictly, and falls back to Claude when the free answer is unusable — not only when the network fails.
 - **X11 session:** no Wayland-specific code needed. Use `DISPLAY=:0` when launching from SSH.
 
 ---
@@ -97,8 +98,8 @@ Deterministic action              Jev: Choice(intent) + Noul(destructive?) in ON
                      ▼                    ▼                     ▼              ▼
                file/dir/app         shell (NL request)     web_search      ask_ai
             Python gathers real     LLM generates one      query extract   LLM answer
-            candidates → Jev        command (Claude →      (code first)    shown in pane
-            Choice picks one        OpenRouter)
+            candidates → Jev        command (OpenRouter    (code first)    shown in pane
+            Choice picks one        free → Claude)
                      │                    │
                      └─────────┬──────────┘
                                ▼
@@ -157,8 +158,8 @@ somaari-ai/
 │   │   ├── jev_questions.py   ← ALL Jev questions + thresholds in one file
 │   │   ├── jev_client.py
 │   │   ├── generator.py       ← provider interface for command generation
-│   │   ├── anthropic_client.py   ← primary generator (Claude API)
-│   │   ├── openrouter_client.py  ← fallback generator
+│   │   ├── openrouter_client.py  ← primary generator (openrouter/free)
+│   │   ├── anthropic_client.py   ← fallback generator (Claude API)
 │   │   └── ollama_client.py      ← optional, off by default
 │   └── gui/
 │       ├── main_window.py
@@ -217,7 +218,7 @@ nano .env      # TYPESAFE_API_KEY, ANTHROPIC_API_KEY, OPENROUTER_API_KEY
 git status     # .env must NOT appear
 ```
 
-Nothing uses the keys before Stage 6 (Jev) and Stage 8 (Claude/OpenRouter), and the test suite mocks all of them. Never paste a key into the Claude chat; run `/permissions` inside Claude Code once to confirm the `.env` deny rules are active.
+Nothing uses the keys before Stage 6 (Jev) and Stage 8 (OpenRouter/Claude), and the test suite mocks all of them. Never paste a key into the Claude chat; run `/permissions` inside Claude Code once to confirm the `.env` deny rules are active.
 
 ### Rhythm for every stage
 
@@ -336,8 +337,9 @@ Build the project scaffold. No GUI and no AI yet.
    disabled entirely by config.
 5. .env.example with empty TYPESAFE_API_KEY=, ANTHROPIC_API_KEY= and
    OPENROUTER_API_KEY=. In config/default.yaml set ollama.enabled: false,
-   privacy.allow_cloud: true, and generator.providers: [anthropic, openrouter]
-   (model names left as config values to be confirmed in Stage 8).
+   privacy.allow_cloud: true, generator.providers: [openrouter, anthropic],
+   openrouter.model: openrouter/free, and anthropic.model left as a config
+   value to be confirmed in Stage 8.
    .gitignore covering .env, venv, __pycache__, .pytest_cache.
 6. `python -m somaari_ai --check` prints resolved config paths and exits 0.
 7. Tests: config loading/overlay/validation errors, redaction, log file creation
@@ -645,7 +647,7 @@ End-of-stage report, then stop.
 
 ---
 
-### Stage 8 — Command generation and AI answers (Claude → OpenRouter)
+### Stage 8 — Command generation and AI answers (OpenRouter free → Claude)
 
 ````text
 Stage 8 of docs/BUILD-PLAN.md. Read docs/ARCHITECTURE.md and Parts A1/A3/A6 of the plan first.
@@ -656,18 +658,28 @@ and RAM is tight (~2.4 GiB free, swap in use), so cloud providers are primary.
 1. ai/generator.py: a small provider interface with
    generate_command(request, context) -> CommandProposal(command, explanation)
    and answer(prompt, text) -> stream of text. It tries providers in the order
-   of config generator.providers (default [anthropic, openrouter]) and moves
-   to the next only on connection error, timeout, rate limit or 5xx — not on
-   a valid "cannot" answer. Show which provider answered in the [AI] line.
+   of config generator.providers (default [openrouter, anthropic]) and moves
+   to the next on: connection error, timeout, 429/rate limit, 5xx, or an
+   answer that is still invalid JSON after one retry on the same provider.
+   A valid "cannot" answer is final — no fallback. Show which provider and
+   which underlying model answered in the [AI] line.
 2. Providers (each lazy-imported, each with timeout, small max_tokens, Stop support):
-   - ai/anthropic_client.py — Claude via the Messages API. Read the current
-     Anthropic API docs first (https://docs.claude.com/en/api/overview) and
-     prefer the official `anthropic` Python SDK. Key: ANTHROPIC_API_KEY.
-     Model from config; default to a small, fast model (e.g. Claude Haiku 4.5)
-     — confirm the exact model id in the docs, don't guess it.
-   - ai/openrouter_client.py — OpenRouter's OpenAI-compatible chat endpoint
-     via httpx (no openai SDK). Read OpenRouter's API docs first. Key:
-     OPENROUTER_API_KEY. Model from config.
+   - ai/openrouter_client.py — PRIMARY. OpenRouter's OpenAI-compatible chat
+     endpoint via httpx (no openai SDK). Key: OPENROUTER_API_KEY. Model from
+     config, default `openrouter/free` (the Free Models Router: it picks a free
+     model at random per request). Read OpenRouter's docs first, including the
+     Free Models Router page, structured outputs and rate limits
+     (https://openrouter.ai/docs/llms.txt). Request structured JSON output
+     (json_schema for CommandProposal) if the docs support it for this router,
+     so it only selects models that can honour it. Record the underlying model
+     from the response. Use a generous timeout (some free models are
+     reasoning models) but keep it configurable.
+   - ai/anthropic_client.py — FALLBACK. Claude via the Messages API. Read the
+     current Anthropic API docs first (https://docs.claude.com/en/api/overview)
+     and prefer the official `anthropic` Python SDK, lazy-imported so it only
+     loads when a fallback actually happens. Key: ANTHROPIC_API_KEY. Model from
+     config; default to a small, fast model (e.g. Claude Haiku 4.5) — confirm
+     the exact model id in the docs, don't guess it.
    - ai/ollama_client.py — only used if ollama.enabled is true. Detect whether
      it is running; never start it, install it or pull models.
    Record the SDK/HTTP choices in DECISIONS.md.
@@ -683,7 +695,8 @@ and RAM is tight (~2.4 GiB free, swap in use), so cloud providers are primary.
    the user explicitly asked, never invent file paths (use only paths from the
    given context or relative globs), say "cannot" in explanation if unsure.
    Parse strictly with Pydantic; on invalid output retry once (same provider),
-   then give up with "Router error: invalid proposal received" and execute nothing.
+   then fall back to the next provider; if every provider fails, give up with
+   "Router error: invalid proposal received" and execute nothing.
 6. Flow for shell_request: generate -> show "[AI via <provider>] proposed:
    <command> — <explanation>" -> security.validate(origin="ai", ai_risk_hint
    from the Jev Noul) -> allow runs, confirm shows dialog, block explains. The
@@ -694,8 +707,9 @@ and RAM is tight (~2.4 GiB free, swap in use), so cloud providers are primary.
 8. Send only minimal context to cloud providers: the request, OS name, cwd
    per privacy settings, and candidate names from Stage 7 if relevant. Never
    send .env contents, environment variables or full command output.
-9. Tests: mocked providers (no live calls); fallback from anthropic to
-   openrouter on timeout/5xx but not on a valid answer; malformed JSON; a
+9. Tests: mocked providers (no live calls); fallback from openrouter to
+   anthropic on timeout, 429, 5xx and on invalid JSON after one retry, but
+   not on a valid "cannot" answer; malformed JSON from every provider; a
    proposal of `rm -rf ~` must end blocked; a read-only proposal runs; no
    cloud call when allow_cloud=false; "no generator available" path; Ollama
    never contacted when disabled. Add scripts/generator_smoke.py that makes a
@@ -707,8 +721,8 @@ End-of-stage report, including the smoke-script output if keys are present.
 Then stop.
 ````
 
-**Done when:** "what's using the most memory?" proposes something like a `ps` sort via Claude and runs it without a dialog; with `ANTHROPIC_API_KEY` blanked it falls back to OpenRouter; with both blank it shows "No AI generator available" and the chooser; "delete all temp files" shows a confirmation or a block, never a silent run.
-**Commit:** `feat: stage 8 command generation via Claude with OpenRouter fallback` · tag `stage-08`
+**Done when:** "what's using the most memory?" proposes something like a `ps` sort via `openrouter/free` (the [AI] line names the free model used) and runs it without a dialog; with `OPENROUTER_API_KEY` blanked it falls back to Claude; with both blank it shows "No AI generator available" and the chooser; "delete all temp files" shows a confirmation or a block, never a silent run.
+**Commit:** `feat: stage 8 command generation via OpenRouter free with Claude fallback` · tag `stage-08`
 
 ---
 
@@ -752,9 +766,9 @@ Stage 10 of docs/BUILD-PLAN.md. From the plan, read only Part E.
    selectable with number keys.
 3. Settings dialog backed by config: toggles for show_decisions, timestamps,
    privacy switches, Jev on/off, generator provider order and model per
-   provider (Claude, OpenRouter, Ollama), Ollama on/off,
+   provider (OpenRouter, Claude, Ollama), Ollama on/off,
    thresholds, search engine, default apps. Save to ~/.config/somaari-ai/config.yaml.
-4. Status bar: Jev ok/offline, generator (which provider answered last, or
+4. Status bar: Jev ok/offline, generator (which provider and model answered last, or
    "none available"), Ollama, cwd. Update status on demand (after each AI call
    or failure) — no background pinging of cloud APIs. If ollama.enabled is
    false show "Ollama: off" and never check it; if enabled but unreachable show
@@ -794,10 +808,12 @@ Stage 11 of docs/BUILD-PLAN.md. This prompt is complete; no need to open the pla
 3. uninstall.sh: removes the .desktop file and optionally config/data after a
    prompt; never touches anything else.
 4. README.md: what it is, screenshots placeholder, install, privacy model
-   (what goes to TypeSafe, what goes to Anthropic/OpenRouter and how
+   (what goes to TypeSafe, what goes to OpenRouter's free models — which
+   may log prompts — and to Anthropic as fallback, and how
    privacy.allow_cloud stops it, Ollama as an optional local path),
    security model summary, config reference, troubleshooting (DISPLAY over SSH,
-   no Jev key, no Claude/OpenRouter key, fallback behaviour, Ollama off).
+   no Jev key, no OpenRouter/Claude key, free-tier rate limits, fallback
+   behaviour, Ollama off).
 5. Test install.sh in a clean clone in /tmp with HOME pointed at a temp dir,
    so the real home is not touched. shellcheck both scripts if available.
 
@@ -831,7 +847,7 @@ async with a visible "thinking…" state and Stop support.
    closing the window (run a few commands, close, then check ps).
 5. Measure RSS: idle after startup, after 20 commands, and after several AI
    calls. Target: close to the ~48 MB Qt baseline plus lazy-loaded modules
-   (the Anthropic SDK should only load on first AI use). Flag anything that
+   (the Anthropic SDK should only load when a fallback to Claude happens). Flag anything that
    grows without bound (history, scrollback, decision logs). Free RAM on
    this Pi is ~2.4 GiB with swap in use, so this matters.
 
@@ -850,7 +866,7 @@ Stage 13 of docs/BUILD-PLAN.md. From the plan, read only Part E.
 1. Write tests/acceptance/ scenarios for every line in Part E of the plan,
    with Jev and the generator mocked, asserting route and security verdict.
 2. Produce docs/ACCEPTANCE.md: a manual checklist for me to run on the real
-   desktop with live Jev and Claude/OpenRouter, in the Part E order, with a column for
+   desktop with live Jev and OpenRouter/Claude, in the Part E order, with a column for
    expected result and a blank column for what happened.
 3. Add scripts/calibrate.py: reads the decisions JSONL log, and for a small
    hand-labelled CSV (input, correct_intent) that I will fill, reports accuracy
@@ -885,7 +901,7 @@ End-of-stage report, then stop.
 | `open Firefox` / `open VS Code` | detector → app (only if installed) |
 | `run docker ps` | Jev shell_request → `docker ps` → allowed |
 | `what is using my RAM?` / `show CPU usage` | Jev → generator → read-only → runs |
-| `summarize this text: …` | Jev → ask_ai → Claude (OpenRouter if Claude fails) |
+| `summarize this text: …` | Jev → ask_ai → `openrouter/free` (Claude if it fails) |
 | `open the README` | Jev Choice over cwd candidates |
 | `open the PDF I downloaded yesterday` | candidates from ~/Downloads filtered to PDF → Jev Choice |
 | `htop` | handoff to xfce4-terminal |
@@ -910,7 +926,7 @@ End-of-stage report, then stop.
 | Jev error or unexpected response | `Router error: invalid decision received.` | No |
 | Generator returns bad JSON twice | `Router error: invalid proposal received.` | No |
 | Low confidence | `I couldn't confidently work out what you want.` + chooser | Only after user picks |
-| Claude fails (timeout / 5xx / rate limit) | `[AI via openrouter] …` (falls back silently, shows provider) | Only after policy check |
+| `openrouter/free` fails (timeout / 429 / 5xx / invalid JSON twice) | `[AI via anthropic] …` (falls back, shows provider) | Only after policy check |
 | No generator (no keys, or allow_cloud off and Ollama off) | `No AI generator available.` + chooser | Only after user picks |
 | Ollama enabled but unreachable | `Ollama not running (<url>).` | No |
 
@@ -990,7 +1006,7 @@ Names: app/command/repo/XDG dirs/.desktop = `somaari-ai`; Python package = `soma
 - No hard-coded user/home/host in app code — Path.home(), platformdirs, config.
 - Config only via config.get_config(). Jev questions/thresholds only in ai/jev_questions.py.
 - Jev: official TypeSafe SDK + skill; read https://docs.typesafe.ai/llms.txt first; never invent API fields.
-- AI generator: Claude API first, OpenRouter fallback; Ollama optional, off by default — detect it, never start it or pull models. Verify model ids in provider docs.
+- AI generator: OpenRouter `openrouter/free` first, Claude API fallback; Ollama optional, off by default — detect it, never start it or pull models. Verify model ids in provider docs.
 - Keys only in .env (TYPESAFE_API_KEY, ANTHROPIC_API_KEY, OPENROUTER_API_KEY). Never ask me to paste them.
 - Core, ai/ and security.py never import GUI. Pydantic models at boundaries, extra fields forbidden.
 
@@ -1031,8 +1047,8 @@ Read this when working on routing, security, AI or the executor. Update it as th
   (URL, existing path, search prefix, app alias, clear shell command) → Jev.
 - **Jev** answers a Choice (intent) + Noul (destructive risk) in one call, and a Choice over real
   candidates Python gathers (files, folders, apps). It can never invent a path.
-- **Generator:** Claude API (primary) → OpenRouter (fallback on timeout/5xx/rate limit), behind
-  `privacy.allow_cloud`. Ollama is optional and off by default (RAM); detected, never started.
+- **Generator:** OpenRouter `openrouter/free` (primary; random free model per request) → Claude API
+  (fallback on timeout/429/5xx or invalid JSON after one retry), behind `privacy.allow_cloud`. Ollama is optional and off by default (RAM); detected, never started.
   Turns natural-language shell requests into one proposed command; `ask_ai` answers text only — no execution.
 - **Capability-aware routing:** if no generator is available, `shell_request`/`ask_ai` are not routed;
   the user gets "No AI generator available" and the chooser.
@@ -1042,11 +1058,11 @@ Read this when working on routing, security, AI or the executor. Update it as th
   - hard-block list: never runs, even with confirmation
 - **Executor:** PTY + new process group. Stop = SIGINT → SIGTERM → SIGKILL to the group.
   Full-screen/interactive programs and sudo password prompts hand off to xfce4-terminal.
-- **Layout:** src/somaari_ai/ (core), src/somaari_ai/ai/ (Jev, generator, Anthropic, OpenRouter, Ollama),
+- **Layout:** src/somaari_ai/ (core), src/somaari_ai/ai/ (Jev, generator, OpenRouter, Anthropic, Ollama),
   src/somaari_ai/gui/. GUI imports core, never the reverse.
 - **Paths:** user config `~/.config/somaari-ai/config.yaml`; data/logs/history `~/.local/share/somaari-ai/`.
   Repo on the dev Pi: `~/code/ai-projects/somaari-ai` — app code and scripts must never depend on this location.
 - **Stack:** Python 3.11+, PySide6 6.8.x (pinned — glibc 2.36 on this Pi), pydantic v2, PyYAML,
-  python-dotenv, platformdirs, TypeSafe SDK, anthropic SDK, httpx (OpenRouter/Ollama), bashlex (if chosen),
+  python-dotenv, platformdirs, TypeSafe SDK, httpx (OpenRouter/Ollama), anthropic SDK (fallback, lazy), bashlex (if chosen),
   ruff, pytest, pytest-qt. No database. X11 session.
 ````
