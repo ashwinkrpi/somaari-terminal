@@ -21,6 +21,6 @@ Read this when working on routing, security, AI or the executor. Update it as th
   src/somaari_ai/gui/. GUI imports core, never the reverse.
 - **Paths:** user config `~/.config/somaari-ai/config.yaml`; data/logs/history `~/.local/share/somaari-ai/`.
   Repo on the dev Pi: `~/code/ai-projects/somaari-ai` — app code and scripts must never depend on this location.
-- **Stack:** Python 3.11+, PySide6 6.8.x (pinned — glibc 2.36 on this Pi), pydantic v2, PyYAML,
+- **Stack:** Python 3.11+, PySide6-Essentials 6.8.x (pinned — glibc 2.36 on this Pi), pydantic v2, PyYAML,
   python-dotenv, platformdirs, TypeSafe SDK, anthropic SDK, httpx (OpenRouter/Ollama), bashlex (if chosen),
   ruff, pytest, pytest-qt. No database. X11 session.

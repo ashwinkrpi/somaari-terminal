@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "somaari-ai"
+version = "0.1.0"
+description = "Smart terminal for Raspberry Pi 5: shell, openers and AI-assisted commands"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    # Essentials only (QtCore/QtGui/QtWidgets); capped at 6.8.x by glibc 2.36 — see docs/DECISIONS.md
+    "PySide6-Essentials>=6.8,<6.9",
+    "pydantic>=2.6,<3",
+    "PyYAML>=6.0",
+    "python-dotenv>=1.0",
+    "platformdirs>=4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-qt>=4.4",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+somaari-ai = "somaari_ai.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
+qt_api = "pyside6"

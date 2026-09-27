@@ -1,0 +1,125 @@
+from pathlib import Path
+
+import pytest
+import yaml
+
+from somaari_ai.config import (
+    DEFAULT_CONFIG_PATH,
+    AppConfig,
+    ConfigError,
+    app_paths,
+    get_config,
+    load_config,
+)
+
+
+def test_paths_follow_xdg_and_stay_in_tmp(isolated_home):
+    p = app_paths()
+    assert p.config_dir == isolated_home / ".config" / "somaari-ai"
+    assert p.config_file == p.config_dir / "config.yaml"
+    assert p.data_dir == isolated_home / ".local" / "share" / "somaari-ai"
+    assert p.log_dir == p.data_dir / "logs"
+    assert p.history_dir == p.data_dir / "history"
+
+
+def test_app_paths_creates_nothing(isolated_home):
+    app_paths()
+    assert not (isolated_home / ".config").exists()
+    assert not (isolated_home / ".local").exists()
+
+
+def test_default_yaml_loads_with_required_values():
+    cfg = load_config()
+    assert cfg.ollama.enabled is False
+    assert cfg.privacy.allow_cloud is True
+    assert cfg.generator.providers == ["anthropic", "openrouter"]
+    assert cfg.generator.models == {"anthropic": None, "openrouter": None}
+
+
+def test_default_yaml_matches_model_defaults():
+    # Keeps config/default.yaml and the Pydantic defaults from drifting apart.
+    raw = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text())
+    assert AppConfig.model_validate(raw) == AppConfig()
+    assert set(raw) == set(AppConfig.model_fields)
+
+
+def test_user_overlay_merges_nested_sections(user_config_file):
+    user_config_file.write_text("ui:\n  font_size: 14\nlogging:\n  level: debug\n")
+    cfg = load_config()
+    assert cfg.ui.font_size == 14
+    assert cfg.ui.theme == "dark"  # sibling key kept from default
+    assert cfg.logging.level == "DEBUG"
+    assert cfg.logging.enabled is True
+
+
+def test_user_overlay_lists_replace(user_config_file):
+    user_config_file.write_text("browser:\n  fallbacks: [chromium]\n")
+    assert load_config().browser.fallbacks == ["chromium"]
+
+
+def test_empty_user_file_is_ignored(user_config_file):
+    user_config_file.write_text("")
+    assert load_config() == load_config(user_path=Path("/nonexistent/config.yaml"))
+
+
+def test_missing_default_falls_back_to_model_defaults(tmp_path):
+    cfg = load_config(default_path=tmp_path / "nope.yaml")
+    assert cfg == AppConfig()
+
+
+@pytest.mark.parametrize(
+    "yaml_text, fragment",
+    [
+        ("ui:\n  font_size: 2\n", "ui.font_size"),
+        ("bogus_section: {}\n", "bogus_section"),
+        ("ui:\n  colour: red\n", "ui.colour"),
+        ("generator:\n  providers: [anthropic, anthropic]\n", "providers must not repeat"),
+        ("generator:\n  providers: [openai]\n", "generator.providers.0"),
+        ("search:\n  engine_url: https://x.test/\n", "{query}"),
+        ("logging:\n  level: LOUD\n", "logging.level"),
+        ("ollama:\n  enabled: maybe\n", "ollama.enabled"),
+    ],
+)
+def test_validation_errors_name_the_field(user_config_file, yaml_text, fragment):
+    user_config_file.write_text(yaml_text)
+    with pytest.raises(ConfigError) as exc:
+        load_config()
+    assert fragment in str(exc.value)
+    assert str(user_config_file) in str(exc.value)
+
+
+def test_malformed_yaml_raises_config_error(user_config_file):
+    user_config_file.write_text("ui: [unclosed\n")
+    with pytest.raises(ConfigError, match="invalid YAML"):
+        load_config()
+
+
+def test_non_mapping_top_level_rejected(user_config_file):
+    user_config_file.write_text("- a\n- b\n")
+    with pytest.raises(ConfigError, match="mapping"):
+        load_config()
+
+
+def test_config_is_immutable():
+    cfg = load_config()
+    with pytest.raises(ValueError):
+        cfg.ui.font_size = 20
+
+
+def test_get_config_is_cached_and_reloadable(user_config_file):
+    first = get_config()
+    assert get_config() is first
+    user_config_file.write_text("ui:\n  font_size: 16\n")
+    assert get_config().ui.font_size == 11
+    get_config.cache_clear()
+    assert get_config().ui.font_size == 16
+
+
+def test_only_config_module_reads_yaml():
+    src = Path(__file__).resolve().parents[1] / "src" / "somaari_ai"
+    offenders = [
+        p.name
+        for p in src.rglob("*.py")
+        if p.name != "config.py" and "import yaml" in p.read_text()
+    ]
+    assert offenders == []
