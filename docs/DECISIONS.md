@@ -14,6 +14,14 @@ Running log of non-obvious design choices. Format: date — decision — reason.
 - 2026-09-27 — platformdirs — XDG config/data paths without hard-coding the home directory.
 - 2026-09-27 — Dev: pytest, pytest-qt (`qt_api = pyside6`), ruff (lint + format; `S` bandit rules on).
 - 2026-09-27 — Build backend: setuptools with a `src/` layout — standard, no extra tool to install.
+- 2026-09-27 — Bash parser for security.py: `tree-sitter` 0.26 + `tree-sitter-bash` 0.25 (MIT,
+  aarch64/cp311 manylinux wheels, ~3.7 MB installed, ~80 ms cold import, ~1 ms per validate warm),
+  not `bashlex` (0.18). — Both were evaluated on the Pi against the tricky inputs. bashlex is GPLv3+,
+  last released 2023, and fails to parse `time …`, `[[ … ]]`, `case`, `$(( ))` and `coproc`, so those
+  would always need confirmation when typed and be blocked from AI. tree-sitter parses the full
+  grammar; the cost is our own quote-removal code (`_Analysis.value`), which treats any node type it
+  doesn't know as "computed at run time" (fails safe). Imported lazily; `security.warm()` runs on
+  the worker pool at window start.
 
 ## Config
 
@@ -159,17 +167,103 @@ Running log of non-obvious design choices. Format: date — decision — reason.
 - 2026-09-27 — `which` lookups are injectable and resolved per call (`which_fn=None` →
   `shutil.which`). — Tests control what counts as installed; results don't depend on this Pi.
 
+## Security policy (Stage 5)
+
+- 2026-09-27 — `validate(command, origin, ctx, ai_risk_hint=False)` is the only gate into the shell;
+  `MainWindow.run_shell` calls it for every command, typed ones included. Verdict = the maximum over
+  every finding (allow < confirm < block). `ai_risk_hint` is a bool (thresholds stay in
+  `ai/jev_questions.py`) and can only raise allow → confirm. — The policy has to be final: no
+  argument, config value or AI field can lower a verdict.
+- 2026-09-27 — The walk records every `command` node, including inside pipelines, lists, subshells,
+  `{ }`, if/for/while/case, function bodies, `$( )`, backticks, `<( )` and unquoted heredocs, and it
+  unwraps `sudo/doas/pkexec/su -c`, `command/builtin/exec/env/nice/nohup/timeout/stdbuf/ionice/
+  setsid/time/xargs/watch/coproc`, `sh|bash|zsh|dash -c STR` and `eval` (strings re-parsed, depth
+  ≤ 4), plus `find -exec` commands. — `"r""m" -rf /`, `sudo bash -c 'rm -rf /'` and
+  `find / -exec rm {} +` are all the same command.
+- 2026-09-27 — Words are evaluated like bash would: quotes and escapes removed, `$'\x72m'` decoded,
+  `~` and `$VAR`/`${VAR:-x}` expanded from the **session env**, with unset → "". Assignments earlier
+  on the line (`X=/; rm -rf $X`) and `cd`/`pushd` are tracked in order, scoped to subshells and
+  pipeline stages. Anything else (`$(…)`, `$1`, arithmetic, brace expansion, `~otheruser`, cwd
+  after `cd $X`) counts as *computed*. — The session env is exactly what the child gets, so
+  `rm -rf "$UNSET/"` is `rm -rf /`. A computed target can't be proven protected, so it is left to
+  the confirm rules instead of guessing.
+- 2026-09-27 — A computed command name or script body (`$(echo rm) -rf /`, `bash -c "$1"`):
+  user → confirm, **AI → block**. — The spec says AI "else confirm", but AI output with an
+  obfuscated command name is never legitimate and a person can't review what it will run.
+  Unparseable AI text and AI text with control characters are also blocked; for the user they need
+  confirmation. Empty AI proposals are blocked.
+- 2026-09-27 — When tree-sitter reports an error, a fallback scan (regexes + `shlex` tokens per
+  `; | &` segment) still runs the hard-block rules. — `echo "unterminated; rm -rf /` must not
+  slip through as "just confirm".
+- 2026-09-27 — Protected paths: `/`, `~`, `/home`, `/root`, `/etc`, `/usr`, `/boot`, `/boot/firmware`,
+  `/bin`, `/sbin`, `/lib*`, `/var`, `/opt`, `/srv`, `/dev`, `/proc`, `/sys`, `/run`, `/mnt`,
+  `/media` + `security.protected_paths`. A recursive rm/chmod/chown target is blocked if it equals a
+  protected path, is an **ancestor** of one, or is a glob whose directory part is one (`/*`, `~/*`,
+  `/e*`, `*` in ~). Paths are normalised with `posixpath.normpath` against the command's cwd, with
+  **no realpath**. — validate() must do no I/O. A descendant (`rm -rf /etc/nginx`) only needs
+  confirmation: sometimes intended, and it needs sudo anyway.
+- 2026-09-27 — `find <protected root> -delete` (or `-exec rm/shred/unlink`) is blocked only
+  without a narrowing predicate (`-name`, `-path`, `-mtime`, `-size`, …). — `find / -name '*.pyc'
+  -delete` is a real cleanup; `find / -delete` is not. With a filter it is confirm (`find -delete`
+  rule) for the user.
+- 2026-09-27 — Writes to `/boot/…` are hard-blocked when done by redirect, `tee`, `dd of=`,
+  `cp/mv/install/rsync/ln` destination, `rm`, `sed -i` or `truncate`; editors (`nano`, `vim`) are
+  not. — The spec asks to block writes to /boot/firmware. This also blocks the common Pi idiom
+  `echo … | sudo tee -a /boot/firmware/config.txt`: edit with `sudo nano` (external terminal)
+  instead. Relaxing this later is a policy change, so ask first.
+- 2026-09-27 — Disk devices: `^/dev/(sd|hd|vd|xvd)[a-z]`, `mmcblk\d`, `nvme\d`, `md\d`, `dm-\d`,
+  `loop\d`, `/dev/disk/`, `/dev/mapper/` + `security.block_device_patterns`, blocked as a write
+  target (redirect, `dd of=`, `tee`, `cp/mv` destination, `shred`). mkfs/mkfs.*/mke2fs/mkdosfs/
+  mkntfs/mkexfatfs are always blocked; `mkswap` is not (swap files are normal on a Pi). Reading a
+  device (`cp /dev/sda disk.img`) is fine.
+- 2026-09-27 — Fork bomb = a function whose body calls itself through `|` or `&` (plus a text regex
+  for the fallback). Download-to-shell = `curl|wget` in an earlier pipeline stage and
+  `sh/bash/zsh/dash/ksh/fish/source/./eval` in a later one, or a shell/eval/source whose argument
+  is a substitution containing curl/wget. `curl … | python3 -m json.tool` is allowed. — Target the
+  real pattern without blocking everyday piping.
+- 2026-09-27 — Confirm/allow/deny lists are **config patterns** (`patterns.py`):
+  `program [word…] [-x] [--long] [-single] [$]  # reason`. `-x` matches inside short clusters,
+  `--long` also matches `--long=…` and GNU abbreviations of ≥3 letters, and `$` means no more
+  positionals. Matching is asymmetric: confirm/deny words may appear **anywhere in order**
+  (`git -C x reset --hard`), allowlist words must be the **leading positionals**
+  (`git -C x status` ≠ `git status`). — Each direction fails safe, and the lists stay tunable
+  without code changes. Defaults live in `patterns.py` and are mirrored in default.yaml (an
+  existing test keeps them equal).
+- 2026-09-27 — Code rules that need argument semantics: `pip`/`pip3`/`python -m pip install` outside
+  a venv (no `VIRTUAL_ENV`, `which` doesn't resolve under it, `--user` or
+  `--break-system-packages`), and `kill -9/-KILL/-s KILL` targeting PID 1, 0 or a negative PID (a
+  group, or `-1` = every process). Commands run per item by `xargs`/`find -exec` that delete need
+  confirmation. — Patterns can't express these.
+- 2026-09-27 — AI allowlist: `env`/`printenv` are **not** on it, `git branch` is `git branch $`
+  (a name argument creates a branch), and `hostname $` likewise. AI commands also need confirmation
+  for any wrapper, `VAR=x` prefix, variable assignment, write redirect (only `/dev/null` and fd dups
+  are fine), substitution, `&` or function definition. — The session env drops our API keys, but
+  other secrets in the environment would still be printed into the view.
+- 2026-09-27 — The GUI shows blocked commands in the same dialog (title "Command blocked", reasons,
+  a single Close button) as well as a `blocked: …` line in the output. The dialog is opened with
+  `open()` (window-modal) and answered through `finished`. Enter/Return always rejects, even with
+  focus on "Run once": approval takes a click, or Space on a focused button. Control and invisible
+  Unicode characters are shown as `\uXXXX` in the command view. Cancel puts the command back in the
+  input. — No nested event loop (`exec()`) on the GUI thread; what you read is what runs.
+- 2026-09-27 — After approval, `result.privileged` (sudo/doas/pkexec/su anywhere in the parse, e.g.
+  `(sudo ls)`) as well as `executor.handoff_reason` route the command to the external terminal, with
+  hold=True. — `handoff_reason` only looks at segment starts; the parse is authoritative.
+
 ## Deferred
 
 - Persistent history (history.py), Tab completion, real settings dialog content, live Jev status —
   later stages; Stage 2 only reserves the hooks.
-- security, router, context, history — Stages 5–9.
+- router, context, history — Stages 6–9.
 - Detector: Jev for inputs it returns None for (`open the README`, prose), ask_ai/help intents,
   XDG user-dir bookmarks (`xdg-user-dir DOWNLOAD`), fuzzy app/file names — Stage 6+.
 - Executor: typing into a running command (stdin forwarding), resize/SIGWINCH while running,
   managing background jobs, `cd` inside compound commands persisting, `history -c`. Stage 3 hands
   interactive programs off instead.
-- Sudo confirmation before handoff — Stage 5.
+- Security (from Stage 5): symlink-aware targets (realpath is I/O; `/bin` → `/usr/bin` is not
+  followed), shell alias expansion (aliases from ~/.bashrc don't apply to `bash -c` anyway), `sudo -s`/
+  `-i` interactive shells are only "privileged" (what you type in them is not checked), pkill/killall
+  signal rules, homoglyph detection beyond invisible characters, wiring Jev's destructive-risk answer
+  into `ai_risk_hint` (Stage 6), AI-origin execution (Stage 8).
 - `prompts/command_generator.txt` — Stage 8 (directory created, empty).
 - Loading `.env` at startup — Stage 6, when the first key is needed.
 - `install.sh`, `run.sh`, `.desktop` — Stage 11.

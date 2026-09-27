@@ -15,6 +15,9 @@ dependencies = [
     "PyYAML>=6.0",
     "python-dotenv>=1.0",
     "platformdirs>=4.0",
+    # Bash parser for security.validate (MIT, aarch64 wheels) — see docs/DECISIONS.md
+    "tree-sitter>=0.25,<0.27",
+    "tree-sitter-bash>=0.25,<0.26",
 ]
 
 [project.optional-dependencies]

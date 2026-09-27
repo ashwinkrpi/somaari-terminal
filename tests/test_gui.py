@@ -327,10 +327,9 @@ def test_missing_shell_reported(qtbot, isolated_home, monkeypatch):
     assert "shell not found: /no/such/shell" in win.output.toPlainText()
 
 
-@pytest.mark.parametrize(
-    ("command", "hold"),
-    [("htop", False), ("sudo apt update", True), ("python3", False)],
-)
+# sudo moved out of this table in Stage 5: it now needs confirmation first, see
+# test_sudo_confirmed_then_handed_off below.
+@pytest.mark.parametrize(("command", "hold"), [("htop", False), ("python3", False)])
 def test_handoff_launches_terminal(
     qtbot, window, handoffs, fake_installed, isolated_home, command, hold
 ):
@@ -458,3 +457,104 @@ def test_missing_font_falls_back_to_monospace(qtbot):
 def test_installed_font_is_used(qtbot):
     family = QFontDatabase.families()[0]
     assert resolve_font(family, 10).family() == family
+
+
+# --- security policy (Stage 5): every shell command goes through validate() --------------
+
+
+def answer_dialog(qtbot, win, approve):
+    dialog = win.confirm_dialog
+    assert dialog is not None, "expected a confirmation dialog"
+    qtbot.waitExposed(dialog)
+    button = dialog.run_button if approve else dialog.cancel_button
+    with qtbot.waitSignal(dialog.finished, timeout=2000):
+        qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+    assert win.confirm_dialog is None
+    return dialog
+
+
+def test_allowed_command_runs_without_dialog(qtbot, window):
+    text = run_command(qtbot, window, "echo policy-ok")
+    assert "\npolicy-ok\n" in text
+    assert window.confirm_dialog is None
+
+
+def test_blocked_command_never_runs(qtbot, window, handoffs):
+    type_command(qtbot, window, "rm -rf /")
+    assert "blocked: recursive delete of / (protected path)" in window.output.toPlainText()
+    dialog = window.confirm_dialog
+    assert dialog is not None and dialog.blocked and dialog.run_button is None
+    assert window.run_state is RunState.IDLE
+    answer_dialog(qtbot, window, approve=False)
+    assert window.run_state is RunState.IDLE
+    assert handoffs == []
+
+
+def test_confirm_cancel_runs_nothing(qtbot, window, isolated_home):
+    victim = isolated_home / "victim"
+    victim.mkdir()
+    type_command(qtbot, window, "rm -rf victim")
+    assert window.run_state is RunState.IDLE  # waiting for an answer, nothing started
+    answer_dialog(qtbot, window, approve=False)
+    assert victim.is_dir()
+    assert window.run_state is RunState.IDLE
+    assert "cancelled — nothing was run" in window.output.toPlainText()
+    assert window.input.text() == "rm -rf victim"  # kept for editing
+
+
+def test_confirm_enter_cancels(qtbot, window, isolated_home):
+    victim = isolated_home / "victim"
+    victim.mkdir()
+    type_command(qtbot, window, "rm -rf victim")
+    dialog = window.confirm_dialog
+    qtbot.waitExposed(dialog)
+    with qtbot.waitSignal(dialog.finished, timeout=2000):
+        qtbot.keyClick(dialog, Qt.Key.Key_Return)
+    assert victim.is_dir()
+
+
+def test_confirm_approve_runs(qtbot, window, isolated_home):
+    victim = isolated_home / "victim"
+    victim.mkdir()
+    type_command(qtbot, window, "rm -rf victim")
+    answer_dialog(qtbot, window, approve=True)
+    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE and not victim.exists(), timeout=5000)
+    assert not victim.exists()
+
+
+def test_sudo_confirmed_then_handed_off(qtbot, window, handoffs, fake_installed, isolated_home):
+    type_command(qtbot, window, "sudo reboot")
+    assert handoffs == []  # nothing until approved
+    answer_dialog(qtbot, window, approve=True)
+    (args, kwargs) = handoffs[0]
+    assert args[0] == "sudo reboot"
+    assert args[1] == isolated_home
+    assert kwargs["hold"] is True  # keep the terminal open after the password prompt
+    assert "it may ask for a password" in window.output.toPlainText()
+    assert window.run_state is RunState.IDLE
+
+
+def test_sudo_cancelled_not_handed_off(qtbot, window, handoffs, fake_installed):
+    type_command(qtbot, window, "sudo apt update")
+    answer_dialog(qtbot, window, approve=False)
+    assert handoffs == []
+
+
+def test_nested_sudo_hands_off(qtbot, window, handoffs):
+    # handoff_reason only looks at segment starts; the parsed `privileged` flag catches this.
+    window.run_shell("(sudo ls)")
+    answer_dialog(qtbot, window, approve=True)
+    assert handoffs and handoffs[0][1]["hold"] is True
+
+
+def test_policy_uses_session_cwd(qtbot, window, isolated_home):
+    # `rm -rf *` in ~ is blocked; the same in a scratch dir only needs confirmation.
+    type_command(qtbot, window, "rm -rf *")
+    assert window.confirm_dialog.blocked
+    answer_dialog(qtbot, window, approve=False)
+    scratch = isolated_home / "scratch"
+    scratch.mkdir()
+    type_command(qtbot, window, "cd scratch")
+    type_command(qtbot, window, "rm -rf *")
+    assert not window.confirm_dialog.blocked
+    answer_dialog(qtbot, window, approve=False)
