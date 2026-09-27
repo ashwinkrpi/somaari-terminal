@@ -2,7 +2,8 @@
 
 The job function receives a JobContext and runs off the GUI thread, so it must never touch
 widgets. Signals emitted from the pool thread are queued and delivered on the GUI thread.
-Cancellation is cooperative: jobs poll `ctx.cancelled` or wait with `ctx.sleep()`.
+Cancellation is cooperative: jobs poll `ctx.cancelled` or wait with `ctx.sleep()`; jobs that
+block elsewhere pass `on_cancel` (e.g. CommandRunner.stop).
 
 Usage (connect before start, or early output can be missed):
     worker = Worker(fn, name="ls")
@@ -54,16 +55,19 @@ JobFn = Callable[[JobContext], Any]
 
 
 class Worker(QRunnable):
-    def __init__(self, fn: JobFn, name: str = "job"):
+    def __init__(self, fn: JobFn, name: str = "job", on_cancel: Callable[[], None] | None = None):
         super().__init__()
         self.setAutoDelete(False)  # lifetime is owned by WorkerPool / Python references
         self.name = name
         self.signals = WorkerSignals()
         self._fn = fn
         self._cancel = threading.Event()
+        self._on_cancel = on_cancel  # for jobs that block in something other than ctx.sleep()
 
     def cancel(self) -> None:
         self._cancel.set()
+        if self._on_cancel is not None:
+            self._on_cancel()
 
     @property
     def is_cancelled(self) -> bool:
@@ -111,14 +115,3 @@ class WorkerPool(QObject):
         """Cancel everything and wait up to timeout_ms. True if all jobs ended in time."""
         self.cancel_all()
         return self._pool.waitForDone(timeout_ms)
-
-
-def demo_job(ctx: JobContext, duration_s: float = 3.0, lines: int = 6) -> int:
-    """Stage 2 stand-in for a long command: streams `lines` lines over `duration_s` seconds."""
-    step = duration_s / lines
-    for i in range(1, lines + 1):
-        if not ctx.sleep(step):
-            ctx.emit("demo job stopped", OutputKind.SYSTEM)
-            return i - 1
-        ctx.emit(f"demo line {i}/{lines}")
-    return lines

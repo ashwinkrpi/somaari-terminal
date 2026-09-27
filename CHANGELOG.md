@@ -11,3 +11,12 @@
 - [2026-09-27] gui/worker.py: QThreadPool worker with streamed output, cooperative cancel, redacted errors; `:demo` fake 3 s job — later stages run work off the GUI thread
 - [2026-09-27] `somaari-ai` / `python -m somaari_ai` launch the window; clear error and exit 1 when no display — usable from SSH with DISPLAY=:0
 - [2026-09-27] Font fallback checks installed families, not QFontInfo.fixedPitch() — fontconfig reports Noto Sans Mono as proportional
+- [2026-09-27] Stage 3 executor.py: user commands run via `<shell> -c` in a PTY (separate stderr PTY), own process group, streamed output, exit code + duration footer — typed shell commands actually work
+- [2026-09-27] Stop / Ctrl+C: SIGINT → SIGTERM → SIGKILL to the whole process group; leftover background jobs get SIGHUP — nothing a command starts outlives it
+- [2026-09-27] builtins.py: cd (~, -, relative, logical), pwd, export/unset, clear, history, exit, help on a per-window session — cwd/env persist between commands
+- [2026-09-27] ansi.py + TerminalView.feed: 16-colour/bold SGR rendering, other escapes stripped, `\r` progress lines redrawn — ls/git colours and progress bars look right
+- [2026-09-27] Full-screen programs (htop, vim, less, man, ssh…, bare python/bash) and sudo hand off to xfce4-terminal in the current cwd — the view isn't a terminal emulator
+- [2026-09-27] One foreground command at a time; new input refused with a message and kept in the input — no surprise queued runs
+- [2026-09-27] Child env drops the app's API keys and sets PAGER=cat, TERM=xterm — keys never leak into commands; pagers can't hang the view
+- [2026-09-27] Removed the Stage 2 `:demo` fake job — real commands replace it
+- [2026-09-27] Generator order switched to OpenRouter `openrouter/free` → Claude API (default.yaml + config.py defaults, docs) — use the free tier first, Claude as fallback

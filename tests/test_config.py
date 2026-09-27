@@ -32,8 +32,11 @@ def test_default_yaml_loads_with_required_values():
     cfg = load_config()
     assert cfg.ollama.enabled is False
     assert cfg.privacy.allow_cloud is True
-    assert cfg.generator.providers == ["anthropic", "openrouter"]
-    assert cfg.generator.models == {"anthropic": None, "openrouter": None}
+    assert cfg.generator.providers == ["openrouter", "anthropic"]  # free tier first
+    assert cfg.generator.models == {"anthropic": None, "openrouter": "openrouter/free"}
+    assert cfg.terminal.shell == "/bin/bash"
+    assert "htop" in cfg.terminal.handoff_programs
+    assert cfg.terminal.handoff_programs_no_args == ["python", "python3", "bash", "zsh"]
 
 
 def test_default_yaml_matches_model_defaults():

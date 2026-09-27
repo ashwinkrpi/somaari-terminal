@@ -26,8 +26,13 @@ Running log of non-obvious design choices. Format: date — decision — reason.
   reload). — One immutable snapshot per load; no module mutates shared settings.
 - 2026-09-27 — `security.extra_blocked_patterns` can only add to the hard-block list. — Config must not
   be a way to weaken the policy.
-- 2026-09-27 — Generator model ids are `null` in default.yaml until verified in Stage 8. — Don't guess
-  ids; Stage 8 confirms them against provider docs.
+- 2026-09-27 — Generator order: OpenRouter `openrouter/free` first, Claude API fallback
+  (`generator.providers: [openrouter, anthropic]`). — Use the free tier first; Claude only when the free
+  answer fails or is unusable. `openrouter/free` (Free Models Router) confirmed on openrouter.ai: it
+  picks a free model per request (quality/JSON discipline vary, rate-limited, some free providers
+  may log prompts), so Stage 8 must validate output strictly and fall back on bad answers, not only
+  on network errors. `privacy.allow_cloud: false` still disables both.
+- 2026-09-27 — The Anthropic model id stays `null` until verified in Stage 8. — Don't guess ids.
 - 2026-09-27 — No Jev thresholds in config. — CLAUDE.md: they live only in `ai/jev_questions.py`.
 
 ## Redaction and logging
@@ -66,19 +71,58 @@ Running log of non-obvious design choices. Format: date — decision — reason.
   is unreliable here (fontconfig maps `Monospace` to Noto Sans Mono and reports it proportional).
 - 2026-09-27 — Prompt uses `getpass.getuser()`, short `socket.gethostname()`, `Path.home()` for `~`;
   cwd is the launch directory until the session cwd arrives with builtins. — No hard-coded user/host.
-- 2026-09-27 — `:demo` input starts the fake 3 s job. — Temporary proof of responsiveness; remove when
-  real execution lands.
 - 2026-09-27 — `app.run()` sets SIGINT to default and refuses to start without DISPLAY/WAYLAND_DISPLAY/
   QT_QPA_PLATFORM. — Ctrl+C in the launching SSH shell quits (Qt never returns to Python for signals);
   a missing display gives a clear hint instead of a Qt abort.
 - 2026-09-27 — Command history is in memory only for now. — Persistence belongs with history.py.
 
+## Executor and builtins (Stage 3)
+
+- 2026-09-27 — Two PTYs per command: stdin+stdout on one, stderr on another. — A single PTY merges
+  the streams; a plain pipe for stderr would make programs (git progress, coloured errors) see a
+  non-tty. Trade-off: stdout/stderr written within the same few ms may reach the view in either order.
+- 2026-09-27 — Event loop uses `selectors` over both PTY masters + `os.pidfd_open()` (exit) + a
+  self-pipe written by `stop()`. — No polling; timeouts only for 30 ms output coalescing (keeps a
+  chatty command from flooding the GUI thread) and stop deadlines. pidfd needs Linux ≥ 5.3.
+- 2026-09-27 — Stop: SIGINT → SIGTERM → SIGKILL to the process group, `terminal.stop_grace_s` apart.
+  After a normal exit, leftover group members (e.g. `cmd &`) get SIGHUP, like closing a terminal;
+  `nohup` jobs survive. — Nothing a command starts outlives it silently.
+- 2026-09-27 — PTY slave: `ONLCR` and `ECHO` off, size from the view's columns/rows. — Output keeps
+  plain `\n`; nothing is ever typed into the PTY in this stage.
+- 2026-09-27 — New input while a command runs is refused (message + the text stays in the input),
+  not queued. — A queued command running later in a possibly changed state is surprising.
+- 2026-09-27 — Child env: the app's env minus TYPESAFE/ANTHROPIC/OPENROUTER keys and COLORTERM,
+  plus TERM=xterm, PAGER/GIT_PAGER/SYSTEMD_PAGER=cat. — Keys loaded from .env later must never reach
+  commands; a pager inside the non-interactive view would wait for keys forever; 16-colour TERM
+  matches what the view renders.
+- 2026-09-27 — ANSI: SGR subset only (reset, bold, 16 fg colours; 256-colour indexes < 16 mapped);
+  every other escape stripped. Lone `\r` makes the next text replace the current line. — Enough for
+  ls/git/grep colours and progress bars without a terminal emulator.
+- 2026-09-27 — Builtins run only for simple lines (no operators, redirection, `$(…)`/backticks); a
+  small quote-aware word splitter handles quotes, `$VAR`/`${VAR}`, `~` (also after `=`/`:` in
+  assignments) and globs. — `cd x && ls` is left to bash rather than half-emulated; shlex alone loses
+  the single/double quote difference needed for `export A='$x'`.
+- 2026-09-27 — `cd` is logical (`os.path.normpath`, symlinks kept), like bash's default.
+- 2026-09-27 — Handoff: `terminal.handoff_programs` (always) and `terminal.handoff_programs_no_args`
+  (only when bare: python, bash, …). Every pipeline/list segment is checked (`ps aux | less`), after
+  skipping `VAR=x` prefixes; a segment starting with `sudo` hands off with `--hold` so the output
+  stays visible. — Two lists keep the "no arguments" rule in config instead of code; a pager at the
+  end of a pipe would otherwise hang the view.
+- 2026-09-27 — xfce4-terminal gets `--working-directory <cwd> [--hold] -x <shell> -c <cmd>`; other
+  terminals get `-e <shell> -c <cmd>` with the cwd from Popen. Launches use `start_new_session` and
+  are reaped on the next launch. — No shell=True; the terminal outlives the app if the app closes.
+- 2026-09-27 — `Worker(on_cancel=…)` hook. — The executor blocks in `select()`, not `ctx.sleep()`;
+  the hook wakes it via `CommandRunner.stop()` for both the Stop button and window close.
+
 ## Deferred
 
-- Persistent history (history.py), Tab completion, real settings dialog content, live Jev status,
-  session cwd — later stages; Stage 2 only reserves the hooks.
-- Remove the `:demo` fake job once commands really execute (Stage 3).
-- `models.py`, builtins, detector, executor, openers, security, router, context, history — Stages 3–9.
+- Persistent history (history.py), Tab completion, real settings dialog content, live Jev status —
+  later stages; Stage 2 only reserves the hooks.
+- `models.py`, detector, openers, security, router, context, history — Stages 4–9.
+- Executor: typing into a running command (stdin forwarding), resize/SIGWINCH while running,
+  managing background jobs, `cd` inside compound commands persisting, `history -c`. Stage 3 hands
+  interactive programs off instead.
+- Sudo confirmation before handoff — Stage 5.
 - `prompts/command_generator.txt` — Stage 8 (directory created, empty).
 - Loading `.env` at startup — Stage 6, when the first key is needed.
 - `install.sh`, `run.sh`, `.desktop` — Stage 11.

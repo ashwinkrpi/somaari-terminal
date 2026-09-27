@@ -35,8 +35,29 @@ class RouterConfig(_Section):
 
 
 class TerminalConfig(_Section):
-    shell: str = "bash"
+    shell: str = "/bin/bash"
     handoff_terminal: str = "xfce4-terminal"
+    # Full-screen/interactive programs opened in handoff_terminal instead of the PTY view.
+    handoff_programs: list[str] = Field(
+        default_factory=lambda: [
+            "top",
+            "htop",
+            "btop",
+            "vim",
+            "vi",
+            "nano",
+            "less",
+            "more",
+            "man",
+            "ssh",
+            "mc",
+            "watch",
+        ]
+    )
+    # Handed off only when run with no arguments (a bare REPL or shell).
+    handoff_programs_no_args: list[str] = Field(
+        default_factory=lambda: ["python", "python3", "bash", "zsh"]
+    )
     scrollback_lines: int = Field(default=5000, ge=100)
     stop_grace_s: float = Field(default=2.0, gt=0)
 
@@ -86,10 +107,11 @@ ProviderName = Literal["anthropic", "openrouter", "ollama"]
 
 
 class GeneratorConfig(_Section):
-    providers: list[ProviderName] = Field(default_factory=lambda: ["anthropic", "openrouter"])
-    # Model ids are confirmed against provider docs in Stage 8; None = not configured yet.
+    # Free tier first (OpenRouter's Free Models Router), Claude API as the fallback.
+    providers: list[ProviderName] = Field(default_factory=lambda: ["openrouter", "anthropic"])
+    # None = not configured yet; the Anthropic id is confirmed against provider docs in Stage 8.
     models: dict[ProviderName, str | None] = Field(
-        default_factory=lambda: {"anthropic": None, "openrouter": None}
+        default_factory=lambda: {"anthropic": None, "openrouter": "openrouter/free"}
     )
     timeout_s: float = Field(default=20.0, gt=0)
     max_tokens: int = Field(default=512, ge=16)

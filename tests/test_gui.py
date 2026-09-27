@@ -7,27 +7,48 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QFontDatabase, QFontInfo, QFontMetrics, QGuiApplication
+from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QFontMetrics, QGuiApplication
 
 from somaari_ai.config import AppConfig
-from somaari_ai.gui.main_window import DEMO_COMMAND, MainWindow, RunState
+from somaari_ai.gui import main_window as main_window_mod
+from somaari_ai.gui.main_window import MainWindow, RunState
 from somaari_ai.gui.terminal_view import OutputKind, format_prompt, resolve_font
 
 CTRL = Qt.KeyboardModifier.ControlModifier
 CTRL_SHIFT = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
 
 
+@pytest.fixture(autouse=True)
+def handoffs(monkeypatch):
+    """Never open a real terminal window: record handoff launches instead."""
+    calls = []
+    monkeypatch.setattr(
+        main_window_mod, "launch_in_terminal", lambda *a, **kw: calls.append((a, kw))
+    )
+    return calls
+
+
 @pytest.fixture
-def window(qtbot):
-    win = MainWindow(AppConfig())
+def window(qtbot, isolated_home, monkeypatch):
+    monkeypatch.chdir(isolated_home)
+    win = MainWindow(AppConfig.model_validate({"terminal": {"stop_grace_s": 0.3}}))
     qtbot.addWidget(win)
     win.show()
-    return win
+    yield win
+    if win.run_state is not RunState.IDLE:
+        win.stop_requested.emit()
+        qtbot.waitUntil(lambda: win.run_state is RunState.IDLE, timeout=3000)
 
 
 def type_command(qtbot, win, text):
     qtbot.keyClicks(win.input, text)
     qtbot.keyClick(win.input, Qt.Key.Key_Return)
+
+
+def run_command(qtbot, win, text, timeout=5000):
+    type_command(qtbot, win, text)
+    qtbot.waitUntil(lambda: win.run_state is RunState.IDLE, timeout=timeout)
+    return win.output.toPlainText()
 
 
 def test_window_opens_idle(window):
@@ -50,37 +71,36 @@ def test_scrollback_from_config(qtbot):
     assert win.output.toPlainText().endswith("line 399")
 
 
-def test_enter_echoes_command(qtbot, window):
+def test_enter_runs_command(qtbot, window):
     submitted = []
     window.command_submitted.connect(submitted.append)
-    type_command(qtbot, window, "ls -la")
-    text = window.output.toPlainText()
-    assert f"{window.prompt_label.text()} ls -la" in text
-    assert text.endswith("\nls -la")
+    text = run_command(qtbot, window, "echo hello")
+    assert f"{window.prompt_label.text()} echo hello\nhello\n[exit 0 · " in text
     assert window.input.text() == ""
-    assert submitted == ["ls -la"]
+    assert submitted == ["echo hello"]
 
 
-def test_run_button_submits(qtbot, window):
+def test_run_button_submits(qtbot, window, isolated_home):
     qtbot.keyClicks(window.input, "pwd")
     qtbot.mouseClick(window.run_button, Qt.MouseButton.LeftButton)
-    assert window.output.toPlainText().endswith("\npwd")
+    assert window.output.toPlainText().endswith(f"\n{isolated_home}")
 
 
 def test_history_navigation(qtbot, window):
-    for cmd in ("one", "two", "two", "three"):
+    for cmd in ("export A=1", "pwd", "pwd", "help"):
         type_command(qtbot, window, cmd)
-    assert window.input.history == ["one", "two", "three"]  # consecutive duplicate dropped
+    # consecutive duplicate dropped
+    assert window.input.history == ["export A=1", "pwd", "help"]
 
     qtbot.keyClicks(window.input, "draft")
     qtbot.keyClick(window.input, Qt.Key.Key_Up)
-    assert window.input.text() == "three"
+    assert window.input.text() == "help"
     qtbot.keyClick(window.input, Qt.Key.Key_Up)
     qtbot.keyClick(window.input, Qt.Key.Key_Up)
     qtbot.keyClick(window.input, Qt.Key.Key_Up)  # stays at oldest
-    assert window.input.text() == "one"
+    assert window.input.text() == "export A=1"
     qtbot.keyClick(window.input, Qt.Key.Key_Down)
-    assert window.input.text() == "two"
+    assert window.input.text() == "pwd"
     qtbot.keyClick(window.input, Qt.Key.Key_Down)
     qtbot.keyClick(window.input, Qt.Key.Key_Down)
     assert window.input.text() == "draft"  # back to what was being typed
@@ -89,7 +109,7 @@ def test_history_navigation(qtbot, window):
 
 
 def test_ctrl_l_clears(qtbot, window):
-    type_command(qtbot, window, "echo hi")
+    type_command(qtbot, window, "pwd")
     assert window.output.toPlainText()
     qtbot.keyClick(window.input, Qt.Key.Key_L, CTRL)
     assert window.output.toPlainText() == ""
@@ -165,8 +185,7 @@ def test_ai_status(window):
     assert window.ai_label.text() == "AI: Jev offline"
 
 
-def test_demo_job_does_not_block_event_loop(qtbot, window):
-    window.demo_duration_s = 0.6
+def test_command_does_not_block_event_loop(qtbot, window):
     ticks = []
     timer = QTimer()
     timer.setInterval(20)
@@ -174,43 +193,154 @@ def test_demo_job_does_not_block_event_loop(qtbot, window):
     timer.start()
 
     started = time.monotonic()
-    type_command(qtbot, window, DEMO_COMMAND)
-    assert time.monotonic() - started < 0.3  # submit returned without waiting for the job
+    type_command(qtbot, window, "for i in 1 2 3; do echo line $i; sleep 0.2; done")
+    assert time.monotonic() - started < 0.3  # submit returned without waiting for the command
     assert window.run_state is RunState.RUNNING
-    assert window.status_label.text() == "Running"
     assert window.stop_button.isEnabled()
 
     qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=5000)
     timer.stop()
-    ticks_during_job = [t for t in ticks if t < started + 0.6]
-    assert len(ticks_during_job) >= 10
-    assert "demo line 6/6" in window.output.toPlainText()
+    assert len([t for t in ticks if t < started + 0.6]) >= 10
+    text = window.output.toPlainText()
+    assert "line 1\nline 2\nline 3\n[exit 0 · " in text
     assert window.status_label.text() == "Idle"
     assert not window.stop_button.isEnabled()
 
 
-def test_stop_cancels_demo_job(qtbot, window):
-    type_command(qtbot, window, DEMO_COMMAND)  # default 3 s
+def test_output_streams_before_command_ends(qtbot, window):
+    type_command(qtbot, window, "echo first; sleep 30")
+    qtbot.waitUntil(lambda: "first" in window.output.toPlainText(), timeout=3000)
     assert window.run_state is RunState.RUNNING
+
+
+def test_exit_code_and_stderr_colour(qtbot, window):
+    text = run_command(qtbot, window, "echo oops >&2; exit 3")
+    assert "oops\n[exit 3 · " in text
+    view = window.output
+    block = view.document().findBlock(text.rindex("oops"))  # the output, not the echo
+    color = block.begin().fragment().charFormat().foreground().color()
+    assert color == view.char_format(OutputKind.STDERR).foreground().color()
+    assert color != view.char_format(OutputKind.STDOUT).foreground().color()
+
+
+def test_ansi_colour_and_bold(qtbot, window):
+    text = run_command(qtbot, window, r"printf 'a\033[1;31mRED\033[0mb\n'")
+    assert "aREDb" in text
+    view = window.output
+    cursor = view.textCursor()
+    cursor.setPosition(text.rindex("RED") + 1)  # the output, not the echo
+    fmt = cursor.charFormat()
+    assert fmt.foreground().color().name() == "#cd3131"
+    assert fmt.fontWeight() == QFont.Weight.Bold
+
+
+def test_carriage_return_redraws_line(qtbot, window):
+    text = run_command(qtbot, window, r"printf '10%%\r50%%\r100%%\ndone\n'")
+    output = text.split("\n", 2)[2]  # after the banner and the echoed command
+    assert output.startswith("100%\ndone\n[exit 0")
+
+
+def test_cd_updates_prompt_and_later_commands(qtbot, window, isolated_home):
+    (isolated_home / "proj").mkdir()
+    type_command(qtbot, window, "cd proj")
+    assert window.prompt_label.text().endswith(":~/proj $")
+    assert window.cwd == isolated_home / "proj"
+    text = run_command(qtbot, window, "/bin/pwd")
+    assert f"\n{isolated_home / 'proj'}\n[exit 0" in text
+    type_command(qtbot, window, "cd -")
+    assert window.prompt_label.text().endswith(":~ $")
+
+
+def test_cd_error_shown(qtbot, window):
+    type_command(qtbot, window, "cd nowhere")
+    assert window.output.toPlainText().endswith("cd: no such file or directory: nowhere")
+
+
+def test_export_affects_later_commands(qtbot, window):
+    type_command(qtbot, window, "export GREETING='hi there'")
+    text = run_command(qtbot, window, 'echo "[$GREETING]"')
+    assert "[hi there]" in text
+    type_command(qtbot, window, "unset GREETING")
+    assert "\n[]\n" in run_command(qtbot, window, 'echo "[$GREETING]"')
+
+
+def test_clear_and_exit_builtins(qtbot, window):
+    type_command(qtbot, window, "clear")
+    assert window.output.toPlainText() == ""
+    type_command(qtbot, window, "exit")
+    assert not window.isVisible()
+
+
+def test_second_command_refused_while_running(qtbot, window):
+    type_command(qtbot, window, "sleep 30")
+    type_command(qtbot, window, "echo later")
+    text = window.output.toPlainText()
+    assert "busy: `sleep 30` is still running" in text
+    assert window.input.text() == "echo later"  # kept for when the first one ends
+
+
+def test_stop_button_kills_command(qtbot, window):
+    type_command(qtbot, window, "sleep 30")
+    assert window.run_state is RunState.RUNNING
+    started = time.monotonic()
     qtbot.mouseClick(window.stop_button, Qt.MouseButton.LeftButton)
-    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=1500)
-    assert "demo job stopped" in window.output.toPlainText()
+    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=3000)
+    assert time.monotonic() - started < 2
+    assert "[stopped · exit 130 · SIGINT · " in window.output.toPlainText()
 
 
-def test_second_demo_refused_while_running(qtbot, window):
-    type_command(qtbot, window, DEMO_COMMAND)
-    type_command(qtbot, window, DEMO_COMMAND)
-    assert "a job is already running" in window.output.toPlainText()
-    window.stop_requested.emit()
-    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=1500)
+def test_ctrl_c_kills_command(qtbot, window):
+    type_command(qtbot, window, "sleep 30")
+    qtbot.keyClick(window.input, Qt.Key.Key_C, CTRL)
+    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=3000)
+    assert "[stopped · " in window.output.toPlainText()
 
 
-def test_close_while_running_stops_job(qtbot, window):
-    type_command(qtbot, window, DEMO_COMMAND)
+def test_close_while_running_stops_command(qtbot, window):
+    type_command(qtbot, window, "sleep 30")
     job = window._job
     window.close()
     assert job.is_cancelled
-    assert window.pool._pool.activeThreadCount() == 0  # closeEvent waited for the job
+    assert window.pool._pool.activeThreadCount() == 0  # closeEvent waited for the command
+
+
+def test_missing_shell_reported(qtbot, isolated_home, monkeypatch):
+    monkeypatch.chdir(isolated_home)
+    win = MainWindow(AppConfig.model_validate({"terminal": {"shell": "/no/such/shell"}}))
+    qtbot.addWidget(win)
+    type_command(qtbot, win, "echo hi")
+    qtbot.waitUntil(lambda: win.run_state is RunState.IDLE, timeout=3000)
+    assert "shell not found: /no/such/shell" in win.output.toPlainText()
+
+
+@pytest.mark.parametrize(
+    ("command", "hold"),
+    [("htop", False), ("sudo apt update", True), ("python3", False)],
+)
+def test_handoff_launches_terminal(qtbot, window, handoffs, isolated_home, command, hold):
+    type_command(qtbot, window, command)
+    assert window.run_state is RunState.IDLE  # nothing ran in the PTY
+    (args, kwargs) = handoffs[0]
+    assert args[0] == command
+    assert args[1] == isolated_home
+    assert args[3] == "xfce4-terminal"
+    assert kwargs["hold"] is hold
+    assert "opened in xfce4-terminal (~)" in window.output.toPlainText()
+
+
+def test_handoff_error_shown(qtbot, window, monkeypatch):
+    def fail(*a, **kw):
+        raise main_window_mod.ExecutorError("terminal not found: xfce4-terminal")
+
+    monkeypatch.setattr(main_window_mod, "launch_in_terminal", fail)
+    type_command(qtbot, window, "htop")
+    assert window.output.toPlainText().endswith("terminal not found: xfce4-terminal")
+
+
+def test_python_script_runs_in_view(qtbot, window, handoffs):
+    text = run_command(qtbot, window, "python3 -c 'print(6*7)'")
+    assert "\n42\n" in text
+    assert handoffs == []
 
 
 @pytest.mark.parametrize(

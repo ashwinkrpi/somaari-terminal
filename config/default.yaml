@@ -7,8 +7,11 @@ router:
   timeout_s: 8.0
 
 terminal:
-  shell: bash               # shell used by the PTY executor
+  shell: /bin/bash          # shell used by the PTY executor (runs `shell -c <command>`)
   handoff_terminal: xfce4-terminal
+  # full-screen/interactive programs (and sudo) open in handoff_terminal instead
+  handoff_programs: [top, htop, btop, vim, vi, nano, less, more, man, ssh, mc, watch]
+  handoff_programs_no_args: [python, python3, bash, zsh]   # only when run with no arguments
   scrollback_lines: 5000
   stop_grace_s: 2.0         # SIGINT -> SIGTERM -> SIGKILL spacing
 
@@ -36,10 +39,10 @@ jev:
   timeout_s: 5.0
 
 generator:
-  providers: [anthropic, openrouter]   # tried in order
-  models:                              # TODO Stage 8: confirm ids in provider docs
+  providers: [openrouter, anthropic]   # tried in order
+  models:                              # TODO Stage 8: confirm anthropic id in provider docs
     anthropic: null
-    openrouter: null
+    openrouter: openrouter/free
   timeout_s: 20.0
   max_tokens: 512
 
