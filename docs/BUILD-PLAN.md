@@ -18,12 +18,12 @@ The original spec expected Jev to return a full JSON object with a generated `co
 
 | Job | Who does it |
 |---|---|
-| Which intent is this? (shell / url / file / app / web_search / local_ai / help / unknown) | **Jev** — Choice question |
+| Which intent is this? (shell / url / file / app / web_search / ask_ai / help / unknown) | **Jev** — Choice question |
 | Which file / folder / app does "the README" or "the PDF I downloaded yesterday" mean? | **Jev** — Choice over a closed list of real candidates that Python collects |
 | Does this look destructive? | **Jev** — Noul, advisory only; can escalate to confirmation, never relax the policy |
-| Turn "show me what's using the most memory" into an actual command | **An LLM** — Ollama locally, optional cloud fallback |
+| Turn "show me what's using the most memory" into an actual command | **An LLM** — Claude API first, OpenRouter as fallback; Ollama optional and off for now |
 | Extract the search query from "search for X" | **Deterministic code** first, LLM only if needed |
-| Summarise / explain text (`local_ai`) | **Ollama** (or cloud if you allow it) |
+| Summarise / explain text (`ask_ai`) | **Same generator chain** — Claude → OpenRouter (→ Ollama if enabled) |
 
 A nice side effect: because Jev only ever picks from options *we* supply, it structurally cannot invent a file path, URL or app name.
 
@@ -66,11 +66,13 @@ The original put the security layer at milestone 10, after the AI was already wi
 - Logging user input can leak secrets (`export TOKEN=...`, `mysql -pSecret`). Redaction is required, not optional.
 - GUI tests need to run headless over SSH: `QT_QPA_PLATFORM=offscreen` with `pytest-qt`.
 
-### A6. Pi-specific realism
+### A6. Pi-specific realism (updated with Stage 0 findings)
 
-- **PySide6 on ARM64:** verify in Stage 0 that the pip wheel installs and imports on your Pi before committing to it. Fallback is GTK4/PyGObject from apt.
-- **Ollama on 8 GB:** stick to small models (1–3B class). Expect a few seconds per generation, and remember n8n, Docker and the rest of the homelab are sharing that RAM. Keep Ollama optional.
-- **Cloud fallback:** make the command-generator provider pluggable so you can reuse a Gemini → Groq → OpenRouter chain if you want, with a privacy switch to keep everything local.
+- **PySide6 works, but only up to 6.8.x** because this Pi has glibc 2.36. Pin it so a later `pip install -U` can't break the app.
+- **Memory is tight:** about 2.4 GiB free with swap already in use, alongside n8n and Docker. Keep the app lean (Qt baseline is ~48 MB) and lazy-import everything else.
+- **Ollama is off, and stays optional.** A 3B model would push the Pi into swap. The app must detect whether Ollama is running, show "Ollama: off" or "not running", and never try to start it or pull models.
+- **AI generation uses the cloud for now:** Claude API as the primary provider, OpenRouter as the fallback. This means the text of natural-language requests leaves the Pi (Jev already sends it to TypeSafe). A `privacy.allow_cloud` switch turns that off; then only deterministic routing and Jev work.
+- **X11 session:** no Wayland-specific code needed. Use `DISPLAY=:0` when launching from SSH.
 
 ---
 
@@ -93,10 +95,10 @@ Deterministic action              Jev: Choice(intent) + Noul(destructive?) in ON
                                           │
                      ┌────────────────────┼─────────────────────┬──────────────┐
                      ▼                    ▼                     ▼              ▼
-               file/dir/app         shell (NL request)     web_search      local_ai
-            Python gathers real     LLM generates one      query extract   Ollama answer
-            candidates → Jev        command (Ollama /      (code first)    shown in pane
-            Choice picks one        cloud fallback)
+               file/dir/app         shell (NL request)     web_search      ask_ai
+            Python gathers real     LLM generates one      query extract   LLM answer
+            candidates → Jev        command (Claude →      (code first)    shown in pane
+            Choice picks one        OpenRouter)
                      │                    │
                      └─────────┬──────────┘
                                ▼
@@ -155,8 +157,9 @@ somaari-ai/
 │   │   ├── jev_questions.py   ← ALL Jev questions + thresholds in one file
 │   │   ├── jev_client.py
 │   │   ├── generator.py       ← provider interface for command generation
-│   │   ├── ollama_client.py
-│   │   └── cloud_client.py    ← optional
+│   │   ├── anthropic_client.py   ← primary generator (Claude API)
+│   │   ├── openrouter_client.py  ← fallback generator
+│   │   └── ollama_client.py      ← optional, off by default
 │   └── gui/
 │       ├── main_window.py
 │       ├── terminal_view.py
@@ -181,6 +184,17 @@ mkdir -p docs
 #          CLAUDE.md → ./CLAUDE.md
 #          ARCHITECTURE.md → docs/ARCHITECTURE.md
 # (contents are also in Appendix A and B at the end of this file)
+
+# Stop Claude Code from reading secrets (before any .env exists)
+mkdir -p .claude
+cat > .claude/settings.json <<'EOF'
+{
+  "permissions": {
+    "deny": ["Read(./.env)", "Read(./.env.*)"]
+  }
+}
+EOF
+
 git add . && git commit -m "docs: build plan and project memory"
 claude
 ```
@@ -192,7 +206,18 @@ claude plugin marketplace add typesafe-ai/skills
 claude plugin install typesafe@typesafe-ai
 ```
 
-Get an API key from `https://console.typesafe.ai/keys` and keep it in `.env` (never committed).
+### API keys
+
+You need three keys: TypeSafe (`https://console.typesafe.ai/keys`), Anthropic (Claude API console) and OpenRouter. Keep them in your password manager until Stage 1 is done — the initial `git add .` runs before `.gitignore` exists. After Stage 1:
+
+```bash
+cd ~/code/ai-projects/somaari-ai
+cp .env.example .env && chmod 600 .env
+nano .env      # TYPESAFE_API_KEY, ANTHROPIC_API_KEY, OPENROUTER_API_KEY
+git status     # .env must NOT appear
+```
+
+Nothing uses the keys before Stage 6 (Jev) and Stage 8 (Claude/OpenRouter), and the test suite mocks all of them. Never paste a key into the Claude chat; run `/permissions` inside Claude Code once to confirm the `.env` deny rules are active.
 
 ### Rhythm for every stage
 
@@ -288,7 +313,9 @@ Build the project scaffold. No GUI and no AI yet.
 1. Create the layout from Part B (src/somaari_ai package, tests/, config/, prompts/,
    docs/DECISIONS.md). Use pyproject.toml with a `somaari-ai` console entry point.
    Dependencies for now: PySide6 (or the toolkit chosen in Stage 0), pydantic v2,
-   PyYAML, python-dotenv, platformdirs. Dev: pytest, pytest-qt, ruff.
+   PyYAML, python-dotenv, platformdirs. Pin PySide6 to the 6.8.x series
+   (glibc 2.36 on this Pi, see docs/ENVIRONMENT.md) and record why in
+   DECISIONS.md. Dev: pytest, pytest-qt, ruff.
    Configure ruff (lint + format) and pytest (addopts -q, testpaths) in
    pyproject.toml. Create CHANGELOG.md and docs/DECISIONS.md (with a
    "Deferred" heading).
@@ -307,11 +334,16 @@ Build the project scaffold. No GUI and no AI yet.
 4. logging_setup.py: rotating file log in the data dir, JSONL format, every
    record passed through redact.py. Log level from config. Logging can be
    disabled entirely by config.
-5. .env.example with TYPESAFE_API_KEY= and optional cloud keys (empty).
+5. .env.example with empty TYPESAFE_API_KEY=, ANTHROPIC_API_KEY= and
+   OPENROUTER_API_KEY=. In config/default.yaml set ollama.enabled: false,
+   privacy.allow_cloud: true, and generator.providers: [anthropic, openrouter]
+   (model names left as config values to be confirmed in Stage 8).
    .gitignore covering .env, venv, __pycache__, .pytest_cache.
 6. `python -m somaari_ai --check` prints resolved config paths and exits 0.
 7. Tests: config loading/overlay/validation errors, redaction, log file creation
    in a tmp dir (monkeypatch the dirs, never touch the real home).
+
+Update the Stack line in docs/ARCHITECTURE.md if needed.
 
 End-of-stage report, then stop.
 ````
@@ -409,7 +441,7 @@ Stage 4 of docs/BUILD-PLAN.md. From the plan, read only Part E.
 Add the no-AI routing layer.
 
 1. models.py: an Intent enum (shell, url, file, directory, application,
-   web_search, local_ai, help, unknown) and a RouteDecision Pydantic model with
+   web_search, ask_ai, help, unknown) and a RouteDecision Pydantic model with
    fields: intent, source ("user"|"detector"|"jev"|"generator"), confidence
    (0..1, optional), command, target, search_query, application, reason,
    candidates_considered. Strict validation, extra fields forbidden.
@@ -528,7 +560,7 @@ Then implement:
    and thresholds. Define:
    - an intent Choice over: shell_request (user wants a Linux task done by a
      command), open_file, open_directory, open_application, web_search,
-     local_ai (summarise/explain/write text), help, unknown. Give each option a
+     ask_ai (summarise/explain/write text), help, unknown. Give each option a
      clear description with short examples.
    - a destructive-risk Noul ("Would fulfilling this request delete, overwrite
      or change system state?").
@@ -613,53 +645,70 @@ End-of-stage report, then stop.
 
 ---
 
-### Stage 8 — Command generation and local AI
+### Stage 8 — Command generation and AI answers (Claude → OpenRouter)
 
 ````text
-Stage 8 of docs/BUILD-PLAN.md. Read docs/ARCHITECTURE.md and Parts A1/A3 of the plan first.
+Stage 8 of docs/BUILD-PLAN.md. Read docs/ARCHITECTURE.md and Parts A1/A3/A6 of the plan first.
 
-Handle "shell_request" and "local_ai" intents.
+Handle "shell_request" and "ask_ai" intents. On this Pi, Ollama is disabled
+and RAM is tight (~2.4 GiB free, swap in use), so cloud providers are primary.
 
-1. ai/generator.py: a small provider interface generate_command(request,
-   context) -> CommandProposal(command, explanation) and answer(prompt, text)
-   -> str. Providers:
-   - ollama_client.py (default, http://localhost:11434, model from config).
-     Use the documented Ollama HTTP API, with streaming for answer().
-   - cloud_client.py (optional, disabled by default): an ordered list of
-     OpenAI-compatible providers from config, tried in order on failure.
-     Keys from .env only.
-   privacy.allow_cloud=false must guarantee no request text leaves the Pi
-   except the Jev call.
-2. prompts/command_generator.txt: instructs the model to return exactly one
+1. ai/generator.py: a small provider interface with
+   generate_command(request, context) -> CommandProposal(command, explanation)
+   and answer(prompt, text) -> stream of text. It tries providers in the order
+   of config generator.providers (default [anthropic, openrouter]) and moves
+   to the next only on connection error, timeout, rate limit or 5xx — not on
+   a valid "cannot" answer. Show which provider answered in the [AI] line.
+2. Providers (each lazy-imported, each with timeout, small max_tokens, Stop support):
+   - ai/anthropic_client.py — Claude via the Messages API. Read the current
+     Anthropic API docs first (https://docs.claude.com/en/api/overview) and
+     prefer the official `anthropic` Python SDK. Key: ANTHROPIC_API_KEY.
+     Model from config; default to a small, fast model (e.g. Claude Haiku 4.5)
+     — confirm the exact model id in the docs, don't guess it.
+   - ai/openrouter_client.py — OpenRouter's OpenAI-compatible chat endpoint
+     via httpx (no openai SDK). Read OpenRouter's API docs first. Key:
+     OPENROUTER_API_KEY. Model from config.
+   - ai/ollama_client.py — only used if ollama.enabled is true. Detect whether
+     it is running; never start it, install it or pull models.
+   Record the SDK/HTTP choices in DECISIONS.md.
+3. privacy.allow_cloud=false must guarantee no request text goes to Anthropic
+   or OpenRouter (Jev is governed separately by its own settings).
+4. Capability-aware routing: router asks generator.available() (keys present,
+   cloud allowed, or Ollama enabled+running). If no generator is available,
+   don't route to shell_request or ask_ai: show "No AI generator available"
+   and the chooser (web search / type the command myself / cancel).
+5. prompts/command_generator.txt: instructs the model to return exactly one
    JSON object {"command": "...", "explanation": "..."} for Debian/Raspberry Pi
    OS, bash, non-interactive, prefer read-only commands, never use sudo unless
    the user explicitly asked, never invent file paths (use only paths from the
    given context or relative globs), say "cannot" in explanation if unsure.
-   Parse strictly with Pydantic; on invalid output retry once, then give up
-   with "Router error: invalid proposal received" and execute nothing.
-3. Flow for shell_request: generate -> show "[AI] proposed: <command> —
-   <explanation>" -> security.validate(origin="ai", ai_risk_hint from the Jev
-   Noul) -> allow runs, confirm shows dialog, block explains. The user can
-   also press a key to edit the proposal into the input line instead of running.
-4. local_ai: send the request (and any text the user pasted or piped, e.g.
-   "summarise this: ...", or the last command's output if the user says
-   "summarise that", capped by config) to answer(); stream into the pane with
-   an [AI] prefix. No execution path at all.
-5. Ollama missing/unreachable -> clear message, suggestion to enable cloud or
-   install Ollama; terminal unaffected. Keep the model call in a worker with a
-   timeout and Stop support.
-6. Tests: mocked providers; malformed JSON; a proposal of `rm -rf ~` must end
-   blocked; a read-only proposal runs; cloud never called when disallowed.
+   Parse strictly with Pydantic; on invalid output retry once (same provider),
+   then give up with "Router error: invalid proposal received" and execute nothing.
+6. Flow for shell_request: generate -> show "[AI via <provider>] proposed:
+   <command> — <explanation>" -> security.validate(origin="ai", ai_risk_hint
+   from the Jev Noul) -> allow runs, confirm shows dialog, block explains. The
+   user can also press a key to edit the proposal into the input line instead.
+7. ask_ai: send the request (plus pasted text, or the last command's output
+   if the user says "summarise that", capped and redacted per config) to
+   answer(); stream into the pane with an [AI] prefix. No execution path at all.
+8. Send only minimal context to cloud providers: the request, OS name, cwd
+   per privacy settings, and candidate names from Stage 7 if relevant. Never
+   send .env contents, environment variables or full command output.
+9. Tests: mocked providers (no live calls); fallback from anthropic to
+   openrouter on timeout/5xx but not on a valid answer; malformed JSON; a
+   proposal of `rm -rf ~` must end blocked; a read-only proposal runs; no
+   cloud call when allow_cloud=false; "no generator available" path; Ollama
+   never contacted when disabled. Add scripts/generator_smoke.py that makes a
+   few real calls when keys are present and prints provider/latency/proposal.
 
 If the design now differs from docs/ARCHITECTURE.md, update it.
 
-End-of-stage report. Recommend 2–3 small Ollama models suitable for an 8 GB
-Pi 5 for this task (command generation), stating these are suggestions to
-test, not facts. Then stop.
+End-of-stage report, including the smoke-script output if keys are present.
+Then stop.
 ````
 
-**Done when:** "what's using the most memory?" proposes something like a `ps` sort and runs it without a dialog; "delete all temp files" shows a confirmation or a block, never a silent run.
-**Commit:** `feat: stage 8 command generation and local AI` · tag `stage-08`
+**Done when:** "what's using the most memory?" proposes something like a `ps` sort via Claude and runs it without a dialog; with `ANTHROPIC_API_KEY` blanked it falls back to OpenRouter; with both blank it shows "No AI generator available" and the chooser; "delete all temp files" shows a confirmation or a block, never a silent run.
+**Commit:** `feat: stage 8 command generation via Claude with OpenRouter fallback` · tag `stage-08`
 
 ---
 
@@ -699,14 +748,18 @@ Stage 10 of docs/BUILD-PLAN.md. From the plan, read only Part E.
    intent, confidence as %, and the command/query/target. Collapsible or a
    single line when show_decisions is false.
 2. Low-confidence chooser: inline clickable options (Run as shell / Web search /
-   Open file… / Open URL / Launch app / Ask local AI / Cancel), keyboard
+   Open file… / Open URL / Launch app / Ask AI / Cancel), keyboard
    selectable with number keys.
 3. Settings dialog backed by config: toggles for show_decisions, timestamps,
-   privacy switches, Jev on/off, generator provider order, Ollama model,
+   privacy switches, Jev on/off, generator provider order and model per
+   provider (Claude, OpenRouter, Ollama), Ollama on/off,
    thresholds, search engine, default apps. Save to ~/.config/somaari-ai/config.yaml.
-4. Status bar: Jev ok/offline, Ollama ok/offline, cwd. Update status on
-   demand (after each AI call or failure). If a timer is needed, at most once
-   a minute, only while the window is visible, never on the GUI thread.
+4. Status bar: Jev ok/offline, generator (which provider answered last, or
+   "none available"), Ollama, cwd. Update status on demand (after each AI call
+   or failure) — no background pinging of cloud APIs. If ollama.enabled is
+   false show "Ollama: off" and never check it; if enabled but unreachable show
+   "Ollama not running" and never try to start it. Any timer: at most once a
+   minute, only while the window is visible, never on the GUI thread.
    Idle CPU must stay ~0%.
 5. Error messages exactly as in Part E "Error handling" and consistent colours.
 6. Optional timestamps per command.
@@ -731,6 +784,7 @@ Stage 11 of docs/BUILD-PLAN.md. This prompt is complete; no need to open the pla
    ~/.config/somaari-ai/config.yaml only if absent; create .env from .env.example
    only if absent with chmod 600; check required commands (bash, xdg-open) and
    report optional ones (xfce4-terminal, thunar, browsers, code, ollama);
+   report which API keys in .env are empty (names only, never values);
    generate ~/.local/share/applications/somaari-ai.desktop (Name=somaari-ai) with the absolute path
    to run.sh computed at install time, an icon (ship a simple SVG), Categories
    System;Utility;TerminalEmulator;; run update-desktop-database if present;
@@ -740,9 +794,10 @@ Stage 11 of docs/BUILD-PLAN.md. This prompt is complete; no need to open the pla
 3. uninstall.sh: removes the .desktop file and optionally config/data after a
    prompt; never touches anything else.
 4. README.md: what it is, screenshots placeholder, install, privacy model
-   (what goes to TypeSafe, what goes to Ollama, what can go to cloud),
+   (what goes to TypeSafe, what goes to Anthropic/OpenRouter and how
+   privacy.allow_cloud stops it, Ollama as an optional local path),
    security model summary, config reference, troubleshooting (DISPLAY over SSH,
-   Ollama not running, no Jev key).
+   no Jev key, no Claude/OpenRouter key, fallback behaviour, Ollama off).
 5. Test install.sh in a clean clone in /tmp with HOME pointed at a temp dir,
    so the real home is not touched. shellcheck both scripts if available.
 
@@ -768,12 +823,17 @@ async with a visible "thinking…" state and Stop support.
 1. Add a --profile flag that logs startup phases and per-input timings.
 2. Measure on this Pi (cold and warm start, 10 runs) and write the numbers to
    docs/PERFORMANCE.md.
-3. Typical fixes if needed: lazy-import SDKs/httpx/ollama client only on first
+3. Typical fixes if needed: lazy-import TypeSafe/Anthropic SDKs and httpx only on first
    AI use, defer the status checks until after the window shows, avoid
    re-reading config, cap scrollback rendering cost, avoid regex
    recompilation in the detector.
 4. Check idle CPU is ~0% and there are no leftover child processes after
    closing the window (run a few commands, close, then check ps).
+5. Measure RSS: idle after startup, after 20 commands, and after several AI
+   calls. Target: close to the ~48 MB Qt baseline plus lazy-loaded modules
+   (the Anthropic SDK should only load on first AI use). Flag anything that
+   grows without bound (history, scrollback, decision logs). Free RAM on
+   this Pi is ~2.4 GiB with swap in use, so this matters.
 
 End-of-stage report with before/after numbers, then stop.
 ````
@@ -790,7 +850,7 @@ Stage 13 of docs/BUILD-PLAN.md. From the plan, read only Part E.
 1. Write tests/acceptance/ scenarios for every line in Part E of the plan,
    with Jev and the generator mocked, asserting route and security verdict.
 2. Produce docs/ACCEPTANCE.md: a manual checklist for me to run on the real
-   desktop with live Jev and Ollama, in the Part E order, with a column for
+   desktop with live Jev and Claude/OpenRouter, in the Part E order, with a column for
    expected result and a blank column for what happened.
 3. Add scripts/calibrate.py: reads the decisions JSONL log, and for a small
    hand-labelled CSV (input, correct_intent) that I will fill, reports accuracy
@@ -825,7 +885,7 @@ End-of-stage report, then stop.
 | `open Firefox` / `open VS Code` | detector → app (only if installed) |
 | `run docker ps` | Jev shell_request → `docker ps` → allowed |
 | `what is using my RAM?` / `show CPU usage` | Jev → generator → read-only → runs |
-| `summarize this text: …` | Jev → local_ai → Ollama |
+| `summarize this text: …` | Jev → ask_ai → Claude (OpenRouter if Claude fails) |
 | `open the README` | Jev Choice over cwd candidates |
 | `open the PDF I downloaded yesterday` | candidates from ~/Downloads filtered to PDF → Jev Choice |
 | `htop` | handoff to xfce4-terminal |
@@ -850,7 +910,9 @@ End-of-stage report, then stop.
 | Jev error or unexpected response | `Router error: invalid decision received.` | No |
 | Generator returns bad JSON twice | `Router error: invalid proposal received.` | No |
 | Low confidence | `I couldn't confidently work out what you want.` + chooser | Only after user picks |
-| Ollama unreachable | `Local AI is not running (Ollama at <url>).` | No |
+| Claude fails (timeout / 5xx / rate limit) | `[AI via openrouter] …` (falls back silently, shows provider) | Only after policy check |
+| No generator (no keys, or allow_cloud off and Ollama off) | `No AI generator available.` + chooser | Only after user picks |
+| Ollama enabled but unreachable | `Ollama not running (<url>).` | No |
 
 ---
 
@@ -923,15 +985,18 @@ Names: app/command/repo/XDG dirs/.desktop = `somaari-ai`; Python package = `soma
 - AI output reaches the shell only via security.py. No AI field can lower a verdict.
 - Jev only picks from options we supply; command text comes from the generator and is policy-checked.
 - No os.system/eval/exec/shell=True on AI text outside the approved executor path.
-- GUI thread never blocks. App fully usable with no network, Jev key or Ollama.
+- GUI thread never blocks. App fully usable with no network and no AI keys.
 - All logging via redact.py; never log/persist secrets. Never commit .env.
 - No hard-coded user/home/host in app code — Path.home(), platformdirs, config.
 - Config only via config.get_config(). Jev questions/thresholds only in ai/jev_questions.py.
-- Jev: official TypeSafe SDK + skill; read https://docs.typesafe.ai/llms.txt first; never invent API fields. Key: TYPESAFE_API_KEY.
+- Jev: official TypeSafe SDK + skill; read https://docs.typesafe.ai/llms.txt first; never invent API fields.
+- AI generator: Claude API first, OpenRouter fallback; Ollama optional, off by default — detect it, never start it or pull models. Verify model ids in provider docs.
+- Keys only in .env (TYPESAFE_API_KEY, ANTHROPIC_API_KEY, OPENROUTER_API_KEY). Never ask me to paste them.
 - Core, ai/ and security.py never import GUI. Pydantic models at boundaries, extra fields forbidden.
 
 ## Platform
-- Light on CPU/RAM (Pi also runs n8n/Docker). Lazy-import heavy modules. Idle CPU ~0%; no polling (health checks on demand, ≤1/min timer while window open).
+- Light on CPU/RAM (~2.4 GiB free, swap in use; Pi also runs n8n/Docker). Lazy-import heavy modules. Idle CPU ~0%; no polling (health checks on demand, ≤1/min timer while window open).
+- X11 session. PySide6 pinned to 6.8.x (glibc 2.36).
 - Linux-only for v1 (PTY, process groups, xdg-open). Keep OS-specific code in executor.py/openers.py. No Windows work unless asked.
 - Ships as venv + install.sh + .desktop — no Docker, Electron, Node or database.
 - Prefer apt for system tools; Python libs in venv. Justify every new dependency in docs/DECISIONS.md; flag large ones first.
@@ -966,18 +1031,22 @@ Read this when working on routing, security, AI or the executor. Update it as th
   (URL, existing path, search prefix, app alias, clear shell command) → Jev.
 - **Jev** answers a Choice (intent) + Noul (destructive risk) in one call, and a Choice over real
   candidates Python gathers (files, folders, apps). It can never invent a path.
-- **Generator** (Ollama by default; optional cloud chain behind `privacy.allow_cloud`) turns
-  natural-language shell requests into one proposed command. `local_ai` answers text only — no execution.
+- **Generator:** Claude API (primary) → OpenRouter (fallback on timeout/5xx/rate limit), behind
+  `privacy.allow_cloud`. Ollama is optional and off by default (RAM); detected, never started.
+  Turns natural-language shell requests into one proposed command; `ask_ai` answers text only — no execution.
+- **Capability-aware routing:** if no generator is available, `shell_request`/`ask_ai` are not routed;
+  the user gets "No AI generator available" and the chooser.
 - **security.validate(command, origin)** is origin-aware:
   - user-typed: trusted, except sudo/destructive → confirm
   - AI-generated: runs only if every part is on the read-only allowlist; otherwise confirm
   - hard-block list: never runs, even with confirmation
 - **Executor:** PTY + new process group. Stop = SIGINT → SIGTERM → SIGKILL to the group.
   Full-screen/interactive programs and sudo password prompts hand off to xfce4-terminal.
-- **Layout:** src/somaari_ai/ (core), src/somaari_ai/ai/ (Jev, generator, Ollama, cloud),
+- **Layout:** src/somaari_ai/ (core), src/somaari_ai/ai/ (Jev, generator, Anthropic, OpenRouter, Ollama),
   src/somaari_ai/gui/. GUI imports core, never the reverse.
 - **Paths:** user config `~/.config/somaari-ai/config.yaml`; data/logs/history `~/.local/share/somaari-ai/`.
   Repo on the dev Pi: `~/code/ai-projects/somaari-ai` — app code and scripts must never depend on this location.
-- **Stack:** Python 3.11+, PySide6 (GTK4 fallback if Stage 0 says so), pydantic v2, PyYAML,
-  python-dotenv, platformdirs, TypeSafe SDK, bashlex (if chosen), ruff, pytest, pytest-qt. No database.
+- **Stack:** Python 3.11+, PySide6 6.8.x (pinned — glibc 2.36 on this Pi), pydantic v2, PyYAML,
+  python-dotenv, platformdirs, TypeSafe SDK, anthropic SDK, httpx (OpenRouter/Ollama), bashlex (if chosen),
+  ruff, pytest, pytest-qt. No database. X11 session.
 ````

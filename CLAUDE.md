@@ -15,15 +15,18 @@ Names: app/command/repo/XDG dirs/.desktop = `somaari-ai`; Python package = `soma
 - AI output reaches the shell only via security.py. No AI field can lower a verdict.
 - Jev only picks from options we supply; command text comes from the generator and is policy-checked.
 - No os.system/eval/exec/shell=True on AI text outside the approved executor path.
-- GUI thread never blocks. App fully usable with no network, Jev key or Ollama.
+- GUI thread never blocks. App fully usable with no network and no AI keys.
 - All logging via redact.py; never log/persist secrets. Never commit .env.
 - No hard-coded user/home/host in app code — Path.home(), platformdirs, config.
 - Config only via config.get_config(). Jev questions/thresholds only in ai/jev_questions.py.
-- Jev: official TypeSafe SDK + skill; read https://docs.typesafe.ai/llms.txt first; never invent API fields. Key: TYPESAFE_API_KEY.
+- Jev: official TypeSafe SDK + skill; read https://docs.typesafe.ai/llms.txt first; never invent API fields.
+- AI generator: Claude API first, OpenRouter fallback; Ollama optional, off by default — detect it, never start it or pull models. Verify model ids in provider docs.
+- Keys only in .env (TYPESAFE_API_KEY, ANTHROPIC_API_KEY, OPENROUTER_API_KEY). Never ask me to paste them.
 - Core, ai/ and security.py never import GUI. Pydantic models at boundaries, extra fields forbidden.
 
 ## Platform
-- Light on CPU/RAM (Pi also runs n8n/Docker). Lazy-import heavy modules. Idle CPU ~0%; no polling (health checks on demand, ≤1/min timer while window open).
+- Light on CPU/RAM (~2.4 GiB free, swap in use; Pi also runs n8n/Docker). Lazy-import heavy modules. Idle CPU ~0%; no polling (health checks on demand, ≤1/min timer while window open).
+- X11 session. PySide6 pinned to 6.8.x (glibc 2.36).
 - Linux-only for v1 (PTY, process groups, xdg-open). Keep OS-specific code in executor.py/openers.py. No Windows work unless asked.
 - Ships as venv + install.sh + .desktop — no Docker, Electron, Node or database.
 - Prefer apt for system tools; Python libs in venv. Justify every new dependency in docs/DECISIONS.md; flag large ones first.
