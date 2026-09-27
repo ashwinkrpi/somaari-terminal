@@ -46,9 +46,38 @@ Running log of non-obvious design choices. Format: date — decision — reason.
 - 2026-09-27 — `--check` is read-only (creates no dirs) and exits 2 on invalid config. — Safe to run
   anywhere; a non-zero code makes a broken user config visible to scripts.
 
+## GUI
+
+- 2026-09-27 — Background work uses a private `QThreadPool` (2 threads) + `QRunnable` `Worker` with a
+  signals object; callers connect signals *before* `pool.start()`. Cancellation is cooperative
+  (`threading.Event`, `ctx.sleep()` returns early). — No extra QThread subclass per job; connecting
+  first avoids losing early output emitted before the connection exists.
+- 2026-09-27 — `Worker` lives in `gui/`, not core. — Core (executor etc.) stays Qt-free; the GUI wraps
+  core calls in workers. Job exceptions are logged and reported through `redact_text`.
+- 2026-09-27 — Ctrl+C always means stop, even with a selection; copy is Ctrl+Shift+C (output
+  selection first, else input selection). — Matches terminal convention; no ambiguous double role.
+- 2026-09-27 — All keys are handled by the command input; the read-only output forwards any key it
+  doesn't use (PageUp/Down, Ctrl+Home/End, Ctrl+Shift+C) to the input. — One place for key logic;
+  typing after clicking in the output still lands in the input.
+- 2026-09-27 — Ctrl+Shift+V pastes as a single line (newlines → spaces); Ctrl+D with text deletes the
+  character under the cursor. — The input is single-line; a pasted newline must never act as Enter.
+- 2026-09-27 — Font: configured family if installed (case-insensitive), else DejaVu Sans Mono →
+  Liberation Mono → Noto Sans Mono → FreeMono, else Qt's system fixed font. — `QFontInfo.fixedPitch()`
+  is unreliable here (fontconfig maps `Monospace` to Noto Sans Mono and reports it proportional).
+- 2026-09-27 — Prompt uses `getpass.getuser()`, short `socket.gethostname()`, `Path.home()` for `~`;
+  cwd is the launch directory until the session cwd arrives with builtins. — No hard-coded user/host.
+- 2026-09-27 — `:demo` input starts the fake 3 s job. — Temporary proof of responsiveness; remove when
+  real execution lands.
+- 2026-09-27 — `app.run()` sets SIGINT to default and refuses to start without DISPLAY/WAYLAND_DISPLAY/
+  QT_QPA_PLATFORM. — Ctrl+C in the launching SSH shell quits (Qt never returns to Python for signals);
+  a missing display gives a clear hint instead of a Qt abort.
+- 2026-09-27 — Command history is in memory only for now. — Persistence belongs with history.py.
+
 ## Deferred
 
-- GUI (`app.py`, `gui/`) — Stage 2.
+- Persistent history (history.py), Tab completion, real settings dialog content, live Jev status,
+  session cwd — later stages; Stage 2 only reserves the hooks.
+- Remove the `:demo` fake job once commands really execute (Stage 3).
 - `models.py`, builtins, detector, executor, openers, security, router, context, history — Stages 3–9.
 - `prompts/command_generator.txt` — Stage 8 (directory created, empty).
 - Loading `.env` at startup — Stage 6, when the first key is needed.

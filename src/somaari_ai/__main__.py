@@ -43,8 +43,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check:
         return _check()
-    print("somaari-ai: the GUI arrives in Stage 2. Use --check for now.")
-    return 0
+    from somaari_ai.app import run
+
+    return run()
 
 
 if __name__ == "__main__":
