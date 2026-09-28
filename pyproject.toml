@@ -18,6 +18,8 @@ dependencies = [
     # Bash parser for security.validate (MIT, aarch64 wheels) — see docs/DECISIONS.md
     "tree-sitter>=0.25,<0.27",
     "tree-sitter-bash>=0.25,<0.26",
+    # Official TypeSafe SDK for Jev (pure Python; pulls httpx2, tenacity) — see docs/DECISIONS.md
+    "typesafe-sdk>=0.7.2,<0.8",
 ]
 
 [project.optional-dependencies]

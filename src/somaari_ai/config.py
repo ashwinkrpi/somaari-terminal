@@ -44,9 +44,21 @@ class _Section(BaseModel):
 
 
 class RouterConfig(_Section):
-    # Thresholds live in ai/jev_questions.py, never here.
     ai_routing: bool = True
-    timeout_s: float = Field(default=8.0, gt=0)
+    timeout_s: float = Field(default=8.0, gt=0)  # total Jev budget per request, retries included
+    # Confidence gates. None = the defaults in ai/jev_questions.py (the only place numbers live).
+    act_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    ask_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _ask_below_act(self) -> RouterConfig:
+        if (
+            self.act_threshold is not None
+            and self.ask_threshold is not None
+            and self.ask_threshold > self.act_threshold
+        ):
+            raise ValueError("router.ask_threshold must not exceed router.act_threshold")
+        return self
 
 
 class TerminalConfig(_Section):
@@ -192,7 +204,17 @@ class SecurityConfig(_Section):
 
 class JevConfig(_Section):
     enabled: bool = True
-    timeout_s: float = Field(default=5.0, gt=0)
+    model: str = "jev-latest"
+    timeout_s: float = Field(default=5.0, gt=0)  # per HTTP attempt
+    max_retries: int = Field(default=1, ge=0, le=3)
+    log_decisions: bool = True  # data/logs/jev-decisions.jsonl, for threshold calibration
+
+    @field_validator("model")
+    @classmethod
+    def _model_non_empty(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("jev.model must not be empty")
+        return v.strip()
 
 
 ProviderName = Literal["anthropic", "openrouter", "ollama"]
@@ -225,6 +247,7 @@ class OllamaConfig(_Section):
 
 class PrivacyConfig(_Section):
     allow_cloud: bool = True
+    share_paths: bool = False  # send full paths to AI services (default: folder names only)
 
 
 class LoggingConfig(_Section):

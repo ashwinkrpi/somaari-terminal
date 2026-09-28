@@ -42,6 +42,106 @@ Running log of non-obvious design choices. Format: date — decision — reason.
   on network errors. `privacy.allow_cloud: false` still disables both.
 - 2026-09-27 — The Anthropic model id stays `null` until verified in Stage 8. — Don't guess ids.
 - 2026-09-27 — No Jev thresholds in config. — CLAUDE.md: they live only in `ai/jev_questions.py`.
+- 2026-09-28 — (Amends the line above.) The threshold *numbers* still live only in
+  `ai/jev_questions.py`; config gains `router.act_threshold` / `router.ask_threshold`, default `null`
+  = "use jev_questions.py", validated 0–1 with ask ≤ act. — The Stage 6 spec names these keys and
+  the Stage 10 settings dialog edits thresholds; an override keeps one source for defaults.
+- 2026-09-28 — New config: `jev.model` (`jev-latest`), `jev.max_retries` (1), `jev.log_decisions`,
+  `privacy.share_paths` (false). `router.timeout_s` is the total Jev budget (retries included),
+  `jev.timeout_s` the per-attempt HTTP timeout.
+
+## Jev routing (Stage 6)
+
+TypeSafe API contract as used here — summarised from the pages read on 2026-09-28 (SDK 0.7.2):
+[System One](https://docs.typesafe.ai/concepts/system-one),
+[State](https://docs.typesafe.ai/concepts/state), [Primitives](https://docs.typesafe.ai/primitives),
+[Choice](https://docs.typesafe.ai/primitives/choice), [Noul](https://docs.typesafe.ai/primitives/noul),
+[Confidence](https://docs.typesafe.ai/confidence),
+[Intent routing](https://docs.typesafe.ai/patterns/intent-routing),
+[Confidence-gated routing](https://docs.typesafe.ai/patterns/confidence-routing),
+[Speculative fan-out](https://docs.typesafe.ai/patterns/fan-out), [Models](https://docs.typesafe.ai/models),
+[Jev 1.13 jaggedness](https://docs.typesafe.ai/model-jaggedness/jev-1.13),
+[Python SDK](https://docs.typesafe.ai/sdk/python), [usage](https://docs.typesafe.ai/sdk/python/usage),
+[sync client](https://docs.typesafe.ai/sdk/python/api/clients/sync),
+[responses](https://docs.typesafe.ai/sdk/python/api/types/responses),
+[retries](https://docs.typesafe.ai/sdk/python/api/retries),
+[exceptions](https://docs.typesafe.ai/sdk/python/api/exceptions),
+[constants](https://docs.typesafe.ai/sdk/python/api/constants).
+
+- Request: `TypeSafeClient(api_key, model, retry, timeout, headers, transport | http_client,
+  base_url)`; `client.system_one(state, questions, model=, retry=, timeout=, response_model=)`.
+  Defaults: model `jev-latest`, 10 s per HTTP operation, key from `TYPESAFE_API_KEY`. A missing or
+  malformed key raises `TypeSafeError` when the client is built, before any request.
+- State: string, JSON object or array of text; the docs recommend an object with descriptive field
+  names, referenced from instructions by backticked path. Question ids are **not** sent to the model.
+- Choice: `criteria` maps option → description (string, object or null; up to 255 options); answer
+  `choice`, `probabilities` (sum ≈ 1), `confidence` (0–1, computed from how peaked the distribution
+  is). Noul: optional `criteria` `{true, false}`; answer `noul` = P(yes), no confidence.
+- Several questions in one request see the same state, are answered independently and in parallel;
+  the docs recommend asking all needed (including speculative) questions in one call.
+- `RetryPolicy(max_retries=2, backoff_initial=0.5, backoff_max=5.0, backoff_jitter=0.25,
+  http_statuses={408, 429, 5xx}, respect_retry_after=True, api_connection_error=True,
+  api_timeout_error=True, exceptions, predicate, timeout=30.0)` — `timeout` is the total budget per
+  call including retries.
+- Exceptions: `TypeSafeError` ⊃ `TypeSafeAPIError` (`status`, `body`, `headers`, `request_id`) ⊃
+  BadRequest 400 / Authentication 401 / PermissionDenied 403 / NotFound 404 / UnprocessableEntity
+  422 / RateLimit 429 (`retry_after_ms`) / InternalServer 5xx / ResponseValidation (`field_path`);
+  `TypeSafeAPIConnectionError` ⊃ `TypeSafeAPITimeoutError`.
+- Confidence docs: three ranges (act / proceed with caution / don't act), thresholds scale with
+  risk, start conservative and tune on your own data; the pattern pages use a 0.5–0.6 floor.
+- Jaggedness (jev-1.13): reads instructions literally, weak at counting/dates/numbers, accuracy
+  drops with irrelevant state, doesn't generate text; include a no-match option.
+- Models: `jev-latest` and `jev-preview` both → `jev-1.13.0`; pin the version once thresholds are
+  tuned. Response `model` reports the versioned id (logged).
+
+Decisions:
+- 2026-09-28 — Official `typesafe-sdk>=0.7.2,<0.8` (pure Python, 36 KB) — required by CLAUDE.md.
+  Pulls httpx2/httpcore2/anyio/h11/idna/truststore/tenacity, all pure-Python wheels ~100 KB each;
+  pydantic ≥2.12 already met. Imported lazily (~240 ms) inside `jev_client`/`jev_questions` so window
+  start-up is unchanged. The `typesafe_sdk` logger is capped at WARNING because at DEBUG it logs
+  request bodies (the user's text) unredacted.
+- 2026-09-28 — Sync `TypeSafeClient` called on the worker pool, not `AsyncTypeSafeClient`. — Our
+  jobs are QRunnables with no event loop; one client is built lazily and reused (keep-alive), and
+  `close()` runs at window close.
+- 2026-09-28 — One request, two questions: intent Choice (8 options, each with `what` / `not_for` /
+  `examples`) + destructive-risk Noul with true/false criteria. Instructions point at `request` in a
+  small state: `request`, `system.{os,desktop}`, `current_folder` (folder name only unless
+  `privacy.share_paths`), `installed_apps` (installed config aliases, ≤30). — Fan-out and State
+  pages; jaggedness page on literal reading and irrelevant state.
+- 2026-09-28 — The SDK validates the answers via `response_model` (SystemOneResponse + required
+  `intent: ChoiceAnswer`, `destructive: NoulAnswer`), then our strict `JevDecision` (extra
+  forbidden) rejects any choice or probability key outside our options. Anything else →
+  `JevBadResponse` → "Router error: invalid decision received." — Typed output guarantees shape,
+  not that the model stayed in our option set.
+- 2026-09-28 — Error mapping: 401/403 or a malformed key → `JevAuthError`; 429 → `JevRateLimited`;
+  5xx, connection errors and timeouts (after retries) → `JevOffline`; other 4xx and response
+  validation → `JevBadResponse`; disabled / `allow_cloud` off / no key → `JevUnavailable` without a
+  request. All but bad-response show "AI routing unavailable — type a command, path or URL." and
+  status "Jev offline" ("Jev off" when disabled in config).
+- 2026-09-28 — Gates: confidence ≥ act (0.75) → act; ≥ ask (0.5) → chooser; below → "I couldn't
+  confidently work out what you want." + chooser. Starting values: the 0.5 floor follows the docs;
+  0.75 sits above it because acting opens a browser. Calibrate from the decision log (Stage 13).
+  First live smoke run: 16/16 Part E inputs answered as expected at confidence 1.00; ambiguous
+  `python` came back `unknown` at 0.45 → unsure.
+- 2026-09-28 — Stage 6 carries out only `web_search` (query = detector's prefix extractor, else the
+  raw text) and `help`. shell_request / open_* get no `RouteDecision` (it would need a command or a
+  target that doesn't exist yet), so a Jev answer can never fall back to running the raw text.
+- 2026-09-28 — `DESTRUCTIVE_RISK_THRESHOLD = 0.5` is display-only now ("may change system state");
+  Stage 8 turns it into `security.validate(…, ai_risk_hint=True)`, which can only raise a verdict.
+- 2026-09-28 — Decision log: separate rotating `logs/jev-decisions.jsonl` on its own logger (outside
+  the `somaari_ai` tree). One line per request: ts, redacted input (≤500 chars), model, request_id,
+  `questions_version` (hash of the question text, so data from different wordings stays apart),
+  answer, probabilities, confidence, destructive_risk, gate, thresholds used, latency_ms,
+  input_tokens — or `error` kind. Off with `jev.log_decisions: false` or `logging.enabled: false`.
+- 2026-09-28 — Status bar: "Jev ready" (key present, never called — no start-up ping), "Jev ok",
+  "Jev offline", "Jev error", "Jev off". Updated only after a call.
+- 2026-09-28 — Stop while Jev is thinking abandons the lookup at once (the HTTP call can't be
+  interrupted; its answer is dropped). `done` from an abandoned worker no longer resets the current
+  job. — The prompt must not wait up to `router.timeout_s`.
+- 2026-09-28 — `.env` loading (`envfile.py`): repo-root `.env`, then `~/.config/somaari-ai/.env`;
+  only the three known key names are copied into `os.environ`, never overriding what is already set.
+  Called from `app.run()` and the smoke script, never from config or tests. — Other `.env` entries
+  must not reach child processes.
 
 ## Redaction and logging
 
@@ -253,9 +353,12 @@ Running log of non-obvious design choices. Format: date — decision — reason.
 
 - Persistent history (history.py), Tab completion, real settings dialog content, live Jev status —
   later stages; Stage 2 only reserves the hooks.
-- router, context, history — Stages 6–9.
-- Detector: Jev for inputs it returns None for (`open the README`, prose), ask_ai/help intents,
-  XDG user-dir bookmarks (`xdg-user-dir DOWNLOAD`), fuzzy app/file names — Stage 6+.
+- history, conversation context — Stage 9.
+- Detector: XDG user-dir bookmarks (`xdg-user-dir DOWNLOAD`), fuzzy app/file names — Stage 7.
+- Jev (from Stage 6): executing shell_request/ask_ai (Stage 8) and open_file/open_directory/
+  open_application via closed candidate lists (Stage 7); wiring the destructive-risk Noul into
+  `ai_risk_hint` (Stage 8); clickable/number-key chooser instead of the text line (Stage 10);
+  per-intent act thresholds, pinning `jev-1.13.0`, calibration from jev-decisions.jsonl (Stage 13).
 - Executor: typing into a running command (stdin forwarding), resize/SIGWINCH while running,
   managing background jobs, `cd` inside compound commands persisting, `history -c`. Stage 3 hands
   interactive programs off instead.
@@ -263,7 +366,6 @@ Running log of non-obvious design choices. Format: date — decision — reason.
   followed), shell alias expansion (aliases from ~/.bashrc don't apply to `bash -c` anyway), `sudo -s`/
   `-i` interactive shells are only "privileged" (what you type in them is not checked), pkill/killall
   signal rules, homoglyph detection beyond invisible characters, wiring Jev's destructive-risk answer
-  into `ai_risk_hint` (Stage 6), AI-origin execution (Stage 8).
+  into `ai_risk_hint` and AI-origin execution (Stage 8).
 - `prompts/command_generator.txt` — Stage 8 (directory created, empty).
-- Loading `.env` at startup — Stage 6, when the first key is needed.
 - `install.sh`, `run.sh`, `.desktop` — Stage 11.

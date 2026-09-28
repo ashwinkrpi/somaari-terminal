@@ -234,6 +234,10 @@ class AppRegistry:
             return AppEntry(name=name.strip(), command=tuple(argv))
         return None
 
+    def installed_aliases(self) -> list[str]:
+        """Config alias names whose command is installed, sorted (no .desktop scan)."""
+        return sorted(name for name in self._aliases if self.find_alias(name))
+
     def find(self, name: str) -> AppEntry | None:
         """Alias first, then an installed .desktop entry by Name= or file id (case-insensitive)."""
         key = " ".join(name.lower().split())

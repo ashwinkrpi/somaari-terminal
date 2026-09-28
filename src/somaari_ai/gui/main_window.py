@@ -1,10 +1,11 @@
 """Main window: output view, prompt + command input, Run/Stop, status bar.
 
-Input goes: builtins (cd, export, …) → detector (URL, path, search, app, shell). Every shell
-command then goes through security.validate(): allow runs, confirm asks first (ConfirmDialog),
-block never runs. Approved commands go to the terminal handoff (full-screen programs, sudo) or
-the PTY executor on the worker pool; the rest open detached via openers. One foreground command
-at a time.
+Input goes through router.py: builtins (cd, export, …) → detector (URL, path, search, app,
+shell) on the GUI thread, then Jev on the worker pool for anything the detector can't place.
+Every shell command then goes through security.validate(): allow runs, confirm asks first
+(ConfirmDialog), block never runs. Approved commands go to the terminal handoff (full-screen
+programs, sudo) or the PTY executor on the worker pool; the rest open detached via openers.
+One foreground job (command or Jev lookup) at a time.
 """
 
 from __future__ import annotations
@@ -24,10 +25,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from somaari_ai import __version__, openers, security
-from somaari_ai.builtins import Action, run_builtin
+from somaari_ai import __version__, openers, router, security
+from somaari_ai.ai.jev_client import JevClient, jev_available
+from somaari_ai.builtins import Action, BuiltinResult, run_builtin
 from somaari_ai.config import AppConfig, get_config
-from somaari_ai.detector import DetectContext, detect
+from somaari_ai.context import build_jev_state
+from somaari_ai.detector import DetectContext
 from somaari_ai.executor import (
     CommandRunner,
     ExecutorError,
@@ -49,7 +52,7 @@ from somaari_ai.gui.terminal_view import (
     resolve_font,
 )
 from somaari_ai.gui.worker import JobContext, Worker, WorkerPool
-from somaari_ai.models import Intent, RouteDecision
+from somaari_ai.models import Gate, Intent, RouteDecision
 from somaari_ai.session import Session
 
 log = logging.getLogger(__name__)
@@ -58,7 +61,16 @@ log = logging.getLogger(__name__)
 class RunState(StrEnum):
     IDLE = "Idle"
     RUNNING = "Running"
+    ROUTING = "Routing…"  # waiting for Jev
     STOPPING = "Stopping…"
+
+
+class AiStatus(StrEnum):
+    READY = "Jev ready"  # key present, not called yet (no health pings)
+    OK = "Jev ok"
+    OFFLINE = "Jev offline"
+    ERROR = "Jev error"
+    OFF = "Jev off"  # disabled in config (router.ai_routing, jev.enabled, privacy.allow_cloud)
 
 
 class MainWindow(QMainWindow):
@@ -85,6 +97,7 @@ class MainWindow(QMainWindow):
         self.pool.start(Worker(lambda ctx: security.warm(), name="parser"))
         self.settings_dialog: SettingsDialog | None = None
         self.confirm_dialog: ConfirmDialog | None = None
+        self.jev = JevClient(self._config)
 
         font = resolve_font(ui.font_family, ui.font_size)
         self.output = TerminalView(ui.theme, self._config.terminal.scrollback_lines)
@@ -133,7 +146,7 @@ class MainWindow(QMainWindow):
         self._apply_theme(ui.theme)
         self.set_cwd(self.session.cwd)
         self.set_run_state(RunState.IDLE)
-        self.set_ai_status(False)
+        self.set_ai_status(self._initial_ai_status())
         self.output.append_line(
             f"somaari-ai {__version__} — type a shell command, or `help`.", OutputKind.SYSTEM
         )
@@ -147,10 +160,20 @@ class MainWindow(QMainWindow):
 
     def set_run_state(self, state: RunState) -> None:
         self.status_label.setText(state.value)
-        self.stop_button.setEnabled(state is RunState.RUNNING)
+        self.stop_button.setEnabled(state in (RunState.RUNNING, RunState.ROUTING))
 
-    def set_ai_status(self, jev_ok: bool) -> None:
-        self.ai_label.setText("AI: Jev ok" if jev_ok else "AI: Jev offline")
+    @property
+    def ai_status(self) -> AiStatus:
+        return AiStatus(self.ai_label.text().removeprefix("AI: "))
+
+    def set_ai_status(self, status: AiStatus) -> None:
+        self.ai_label.setText(f"AI: {status.value}")
+
+    def _initial_ai_status(self) -> AiStatus:
+        ok, reason = jev_available(self._config)
+        if ok:
+            return AiStatus.READY
+        return AiStatus.OFFLINE if reason == "no key" else AiStatus.OFF
 
     @property
     def cwd(self) -> Path:
@@ -173,21 +196,98 @@ class MainWindow(QMainWindow):
             )
             self.input.setText(command)  # refuse, but keep what they typed
             return
-        if self._run_builtin(command):
-            return
         ctx = DetectContext.create(self.session.cwd, self.session.env, self._config, self.apps)
-        decision = detect(command, ctx)
-        if decision is None or decision.intent in (Intent.ASK_AI, Intent.HELP):
-            self._not_sure(command.strip())
-        elif decision.intent is Intent.SHELL:
-            self.run_shell(decision.command or command)
+        outcome = router.route_local(command, self.session, self.input.history, ctx)
+        if outcome is None:
+            self.route_with_ai(command.strip())
+        elif outcome.builtin is not None:
+            self._show_builtin(outcome.builtin)
+        elif outcome.decision is not None:
+            self._carry_out(outcome.decision, command)
+
+    def _carry_out(self, decision: RouteDecision, typed: str) -> None:
+        if decision.intent is Intent.SHELL:
+            # Only detector decisions reach here with SHELL: the command is what was typed.
+            self.run_shell(decision.command or typed)
         elif decision.intent is Intent.UNKNOWN:
-            self.output.append_line(decision.reason, OutputKind.STDERR)
+            if decision.reason:
+                self.output.append_line(decision.reason, OutputKind.STDERR)
+        elif decision.intent is Intent.HELP:
+            self._run_builtin("help")
+        elif decision.intent is Intent.ASK_AI:
+            self.output.append_line("AI answers arrive in a later stage.", OutputKind.SYSTEM)
         else:
             try:
                 self._open(decision)
             except openers.OpenerError as e:
                 self.output.append_line(str(e), OutputKind.STDERR)
+
+    # --- Jev ---------------------------------------------------------------------------------
+
+    def route_with_ai(self, text: str) -> None:
+        """Ask Jev on the worker pool; the GUI stays responsive and Stop cancels the wait."""
+        ok, reason = jev_available(self._config)
+        if not ok:
+            self._on_ai_routed(router.unavailable(reason), text)
+            return
+        cwd, env, cfg, apps, client = (
+            self.session.cwd,
+            dict(self.session.env),
+            self._config,
+            self.apps,
+            self.jev,
+        )
+
+        def job(ctx: JobContext) -> router.RouteOutcome:
+            state = build_jev_state(text, cwd, env, cfg, apps)
+            return router.route_ai(text, state, client, cfg)
+
+        worker = Worker(job, name="jev")
+        worker.signals.finished.connect(lambda outcome: self._on_ai_routed(outcome, text))
+        worker.signals.failed.connect(self._on_ai_failed)
+        worker.signals.done.connect(lambda: self._on_job_done(worker))
+        self._job = worker
+        self._job_command = text
+        self.set_run_state(RunState.ROUTING)
+        self.pool.start(worker)
+
+    def _on_ai_routed(self, outcome: router.RouteOutcome, text: str = "") -> None:
+        if outcome.kind is router.OutcomeKind.UNAVAILABLE:
+            off = outcome.error_kind in ("disabled", "cloud off")
+            self.set_ai_status(AiStatus.OFF if off else AiStatus.OFFLINE)
+            if text and len(text.split()) == 1:
+                self.output.append_line(
+                    f"`{text}` isn't an installed command, file or URL", OutputKind.STDERR
+                )
+            self.output.append_line(outcome.message, OutputKind.SYSTEM)
+            return
+        if outcome.kind is router.OutcomeKind.ERROR or outcome.ai is None:
+            self.set_ai_status(AiStatus.ERROR)
+            self.output.append_line(
+                outcome.message or router.BAD_DECISION_MESSAGE, OutputKind.STDERR
+            )
+            return
+        self.set_ai_status(AiStatus.OK)
+        ai = outcome.ai
+        self.output.append_line(router.format_decision(ai), OutputKind.SYSTEM)
+        if ai.gate is Gate.ACT:
+            if outcome.decision is not None:
+                self._carry_out(outcome.decision, text)
+            else:
+                self.output.append_line(
+                    f"{router.CHOICE_LABELS[ai.jev_intent]}: arrives in a later stage — "
+                    "type the command, path or URL for now.",
+                    OutputKind.SYSTEM,
+                )
+            return
+        if ai.gate is Gate.UNSURE:
+            self.output.append_line(router.UNSURE_MESSAGE, OutputKind.SYSTEM)
+        self.output.append_line(router.format_choices(ai), OutputKind.SYSTEM)
+
+    def _on_ai_failed(self, message: str) -> None:
+        # route_ai maps Jev failures itself; this is an unexpected bug (already logged).
+        self.set_ai_status(AiStatus.ERROR)
+        self.output.append_line(router.BAD_DECISION_MESSAGE, OutputKind.STDERR)
 
     def run_shell(self, command: str, origin: security.Origin = "user") -> None:
         """The one way into the shell: policy check, then confirmation if needed, then run."""
@@ -235,15 +335,6 @@ class MainWindow(QMainWindow):
         else:
             self.start_command(command)
 
-    def _not_sure(self, text: str) -> None:
-        if len(text.split()) == 1:
-            message = f"`{text}` isn't an installed command, file or URL"
-        else:
-            message = "Not sure what you mean"
-        self.output.append_line(
-            f"{message} — AI routing arrives in a later stage.", OutputKind.SYSTEM
-        )
-
     def _open(self, decision: RouteDecision) -> None:
         cfg, cwd, env = self._config, self.session.cwd, self.session.env
         if decision.intent is Intent.URL and decision.target:
@@ -270,6 +361,10 @@ class MainWindow(QMainWindow):
         result = run_builtin(command, self.session, self.input.history)
         if result is None:
             return False
+        self._show_builtin(result)
+        return True
+
+    def _show_builtin(self, result: BuiltinResult) -> None:
         for text, kind in result.lines:
             self.output.append_line(text, OutputKind(kind))
         if result.cwd_changed:
@@ -278,7 +373,6 @@ class MainWindow(QMainWindow):
             self.output.clear()
         elif result.action is Action.EXIT:
             self.close()
-        return True
 
     def hand_off(self, command: str, reason: str) -> None:
         term = self._config.terminal
@@ -323,7 +417,7 @@ class MainWindow(QMainWindow):
         worker = Worker(job, name=command, on_cancel=runner.stop)
         worker.signals.output.connect(self._on_job_output)
         worker.signals.failed.connect(self._on_job_failed)
-        worker.signals.done.connect(self._on_job_done)
+        worker.signals.done.connect(lambda: self._on_job_done(worker))
         if not self.output.at_line_start():
             self.output.append("\n")  # output starts below the echoed prompt line
         self._job = worker
@@ -342,14 +436,25 @@ class MainWindow(QMainWindow):
         self.output.end_stream()
         self.output.append_line(message, OutputKind.STDERR)
 
-    def _on_job_done(self) -> None:
+    def _on_job_done(self, worker: Worker) -> None:
+        if worker is not self._job:
+            return  # a Jev lookup abandoned by Stop finishing late: nothing to reset
         self.output.end_stream()
         self._job = None
         self._job_command = ""
         self.set_run_state(RunState.IDLE)
 
     def _on_stop(self) -> None:
-        if self._job is not None and self.run_state is RunState.RUNNING:
+        if self._job is None:
+            return
+        if self.run_state is RunState.ROUTING:
+            # The HTTP call can't be interrupted; drop its answer and free the prompt now.
+            self._job.cancel()  # its finished signal is then never emitted
+            self._job = None
+            self._job_command = ""
+            self.set_run_state(RunState.IDLE)
+            self.output.append_line("cancelled — AI lookup abandoned", OutputKind.SYSTEM)
+        elif self.run_state is RunState.RUNNING:
             self.set_run_state(RunState.STOPPING)
             self._job.cancel()
 
@@ -369,6 +474,7 @@ class MainWindow(QMainWindow):
         wait_ms = int((2 * self._config.terminal.stop_grace_s + 1) * 1000)
         if not self.pool.shutdown(wait_ms):
             log.warning("background jobs still running at close")
+        self.jev.close()
         super().closeEvent(event)
 
     # --- look ------------------------------------------------------------------------------
