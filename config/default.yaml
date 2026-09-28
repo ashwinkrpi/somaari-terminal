@@ -232,13 +232,18 @@ jev:
   max_retries: 1
   log_decisions: true       # ~/.local/share/somaari-ai/logs/jev-decisions.jsonl (input redacted)
 
-generator:
-  providers: [openrouter, anthropic]   # tried in order
-  models:                              # TODO Stage 8: confirm anthropic id in provider docs
-    anthropic: null
-    openrouter: openrouter/free
-  timeout_s: 20.0
-  max_tokens: 512
+generator:                  # turns plain-English requests into one proposed command; answers ask_ai
+  providers: [openrouter, anthropic]   # tried in order; ollama can be added (see ollama.enabled)
+  models:
+    openrouter: openrouter/free        # Free Models Router: a random free model per request
+    anthropic: claude-haiku-4-5        # Claude API fallback
+  timeouts:                 # seconds per request
+    openrouter: 45.0        # generous: some free models are reasoning models
+    anthropic: 20.0
+  max_tokens: 512           # visible output of a command proposal
+  answer_max_tokens: 1024   # ask_ai answers
+  openrouter_reasoning_tokens: 1024   # extra room on OpenRouter for free reasoning models
+  max_request_chars: 4000   # longer requests are cut before sending
 
 ollama:
   enabled: false            # optional; detected, never started, never pulls models
@@ -247,9 +252,10 @@ ollama:
   timeout_s: 60.0
 
 privacy:
-  allow_cloud: true         # false = no Claude/OpenRouter/Jev calls
+  allow_cloud: true         # false = no OpenRouter/Claude calls (and no Jev: routing is then local)
   share_paths: false        # true = send full paths (not just folder names) to AI services
   share_filenames: true     # false = `open …` candidates go to Jev without their names (weaker)
+  output_chars: 2000        # "summarise that": tail of the last output sent (redacted); 0 = never
 
 logging:
   enabled: true

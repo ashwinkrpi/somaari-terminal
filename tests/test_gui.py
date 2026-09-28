@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
+from generator_fakes import FakeProvider, err, fake_generator, proposal_json
 from jev_fakes import TEST_KEY, FakeClassifier, decision, target
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QFontMetrics, QGuiApplication
@@ -577,7 +578,14 @@ def jev(window, monkeypatch):
     monkeypatch.setenv("TYPESAFE_API_KEY", TEST_KEY)
     fake = FakeClassifier(decision("web_search", 0.93))
     window.jev = fake
+    window.generator = fake_generator()  # a working generator (fake providers, no network)
     return fake
+
+
+@pytest.fixture
+def gen(window, jev):
+    """The window's fake providers, by name: script their replies per test."""
+    return window.generator._providers
 
 
 def route(qtbot, win, text):
@@ -608,12 +616,18 @@ def test_jev_web_search_runs(qtbot, window, jev, launches, fake_installed):
     assert window.ai_status is AiStatus.OK
 
 
-def test_jev_shell_request_is_display_only(qtbot, window, jev, launches):
-    jev.result = decision("shell_request", 0.95, risk=0.9)
-    text = route(qtbot, window, "delete all temporary files")
-    assert "[AI] intent: shell_request · confidence 0.95 · may change system state" in text
-    assert last_line(window).startswith("run a command: arrives in a later stage")
-    assert launches == [] and window.confirm_dialog is None
+def test_jev_shell_request_goes_to_the_generator(qtbot, window, jev, gen, launches):
+    jev.result = decision("shell_request", 0.95, risk=0.05)
+    gen["openrouter"].replies = [proposal_json("echo proposal-ran", "Prints a word.")]
+    text = route(qtbot, window, "say something")
+    assert "[AI] intent: shell_request · confidence 0.95" in text
+    assert (
+        "[AI via openrouter · openrouter/test-model] proposed: echo proposal-ran — Prints a word."
+        in text
+    )
+    assert "\nproposal-ran\n" in text  # read-only (echo): ran without a dialog
+    assert window.confirm_dialog is None and launches == []
+    assert json.loads(gen["openrouter"].calls[0]["user"])["request"] == "say something"
 
 
 def test_jev_help(qtbot, window, jev):
@@ -798,3 +812,216 @@ def test_nothing_to_choose_from(qtbot, window, jev, isolated_home, launches):
     route(qtbot, window, "open the README")  # empty home: no candidates, no second request
     assert last_line(window).startswith("Nothing here matches")
     assert jev.target_states == [] and launches == []
+
+
+# --- generator (Stage 8; fake providers, no network) --------------------------------------------
+
+
+def shell_request(qtbot, window, jev, gen, command, risk=0.05, text="do the thing"):
+    jev.result = decision("shell_request", 0.95, risk=risk)
+    gen["openrouter"].replies = [proposal_json(command, "Does the thing.")]
+    return route(qtbot, window, text)
+
+
+def test_ai_proposal_rm_rf_home_is_blocked(qtbot, window, jev, gen, handoffs, isolated_home):
+    started = []
+    window.start_command = lambda command: started.append(command)
+    text = shell_request(qtbot, window, jev, gen, "rm -rf ~", text="clean my home folder")
+    assert "proposed: rm -rf ~" in text
+    assert "blocked: recursive delete of ~" in text
+    dialog = window.confirm_dialog
+    assert dialog is not None and dialog.blocked and dialog.run_button is None
+    answer_dialog(qtbot, window, approve=False)
+    assert started == [] and handoffs == []
+    assert isolated_home.is_dir()
+
+
+def test_ai_proposal_that_changes_things_needs_confirmation(qtbot, window, jev, gen, isolated_home):
+    victim = isolated_home / "victim"
+    victim.mkdir()
+    shell_request(qtbot, window, jev, gen, "rm -r victim")
+    dialog = window.confirm_dialog
+    assert dialog is not None and not dialog.blocked
+    answer_dialog(qtbot, window, approve=False)
+    assert victim.is_dir()
+    assert window.input.text() == "rm -r victim"  # Cancel keeps it for editing
+
+
+def test_risk_hint_raises_allow_to_confirm(qtbot, window, jev, gen):
+    started = []
+    window.start_command = lambda command: started.append(command)
+    shell_request(qtbot, window, jev, gen, "ls", risk=0.9, text="delete all temporary files")
+    assert window.confirm_dialog is not None and not window.confirm_dialog.blocked
+    answer_dialog(qtbot, window, approve=False)
+    assert started == []
+
+
+def test_same_command_without_risk_runs(qtbot, window, jev, gen):
+    started = []
+    window.start_command = lambda command: started.append(command)
+    shell_request(qtbot, window, jev, gen, "ls", risk=0.1)
+    assert started == ["ls"] and window.confirm_dialog is None
+
+
+def test_cannot_runs_nothing(qtbot, window, jev, gen, handoffs):
+    started = []
+    window.start_command = lambda command: started.append(command)
+    jev.result = decision("shell_request", 0.95)
+    gen["openrouter"].replies = [proposal_json("", "cannot: which file do you mean?")]
+    text = route(qtbot, window, "fix it")
+    assert (
+        last_line(window)
+        == "[AI via openrouter · openrouter/test-model] cannot: which file do you mean?"
+    )
+    assert started == [] and handoffs == [] and window.confirm_dialog is None
+    assert gen["anthropic"].calls == []
+    assert "edit instead" not in text
+
+
+def test_invalid_proposals_run_nothing(qtbot, window, jev, gen, handoffs):
+    started = []
+    window.start_command = lambda command: started.append(command)
+    jev.result = decision("shell_request", 0.95)
+    gen["openrouter"].replies = ["not json"]
+    gen["anthropic"].replies = ['{"command": "ls"}']
+    route(qtbot, window, "list stuff")
+    assert last_line(window) == "Router error: invalid proposal received."
+    assert started == [] and handoffs == [] and window.confirm_dialog is None
+
+
+def test_fallback_is_shown(qtbot, window, jev, gen):
+    window.start_command = lambda command: None
+    jev.result = decision("shell_request", 0.95)
+    gen["openrouter"].replies = [err("rate_limit")]
+    text = route(qtbot, window, "show disk usage")
+    assert "[AI via anthropic · anthropic/test-model] proposed: ls -la" in text
+
+
+def test_alt_e_and_edit_link_put_the_proposal_in_the_input(qtbot, window, jev, gen):
+    window.start_command = lambda command: None
+    shell_request(qtbot, window, jev, gen, "df -h")
+    assert "edit instead (Alt+E)" in window.output.toPlainText()
+    qtbot.keyClick(window.input, Qt.Key.Key_E, Qt.KeyboardModifier.AltModifier)
+    assert window.input.text() == "df -h"
+    window.input.clear()
+    window._on_link(f"edit:{window._proposal_serial}")
+    assert window.input.text() == "df -h"
+    window.input.clear()
+    window._on_link("edit:999")
+    assert window.input.text() == "" and last_line(window) == "that proposal has expired"
+
+
+def test_no_generator_shows_chooser(qtbot, window, jev, launches, fake_installed):
+    window.generator = fake_generator(
+        openrouter=FakeProvider("openrouter", ok=False),
+        anthropic=FakeProvider("anthropic", ok=False),
+    )
+    jev.result = decision("shell_request", 0.95)
+    text = route(qtbot, window, "what is using my RAM?")
+    assert "No AI generator available." in text
+    assert "1) search the web for it" in text and "2) type the command myself" in text
+    serial = window._chooser_serial
+    window._on_link(f"act:{serial}:type")
+    assert window.input.text() == "what is using my RAM?"
+    window._on_link(f"act:{serial}:search")  # used up: expired
+    assert launches == [] and "expired" in last_line(window)
+
+    route(qtbot, window, "what is using my RAM?")
+    window._on_link(f"act:{window._chooser_serial}:search")
+    assert launches and "duckduckgo.com" in launches[0][0][-1]
+
+    route(qtbot, window, "what is using my RAM?")
+    window._on_link(f"act:{window._chooser_serial}:cancel")
+    assert last_line(window) == "cancelled — nothing was run"
+    assert len(launches) == 1
+
+
+def test_no_generator_chooser_hides_ai_options(qtbot, window, jev):
+    window.generator = fake_generator(
+        openrouter=FakeProvider("openrouter", ok=False),
+        anthropic=FakeProvider("anthropic", ok=False),
+    )
+    jev.result = decision("shell_request", 0.6, p=0.6)
+    route(qtbot, window, "hmm memory")
+    assert last_line(window).startswith("Did you mean:")
+    assert "run a command" not in last_line(window)
+
+
+def test_ask_ai_streams_and_never_executes(qtbot, window, jev, gen, handoffs, launches):
+    started = []
+    window.start_command = lambda command: started.append(command)
+    jev.result = decision("ask_ai", 0.95)
+    gen["openrouter"].chunks = ["A symlink ", "points at another file."]
+    text = route(qtbot, window, "explain what a symlink is")
+    assert "[AI via openrouter · openrouter/test-model]\nA symlink points at another file." in text
+    assert started == [] and handoffs == [] and launches == [] and window.confirm_dialog is None
+    assert gen["openrouter"].stream_calls[0]["user"] == "explain what a symlink is"
+
+
+def test_ask_ai_error_mid_answer(qtbot, window, jev, gen):
+    jev.result = decision("ask_ai", 0.95)
+    gen["openrouter"].chunks = ["partial", err("server")]
+    route(qtbot, window, "explain it all")
+    assert last_line(window) == "answer cut short (server)"
+    assert gen["anthropic"].stream_calls == []
+
+
+def test_summarise_that_sends_the_last_output_tail(qtbot, window, jev, gen):
+    run_command(qtbot, window, "echo summary-source-line")
+    jev.result = decision("ask_ai", 0.95)
+    route(qtbot, window, "summarise that")
+    sent = gen["openrouter"].stream_calls[0]["user"]
+    assert sent.startswith("summarise that\n\nOutput of my last command")
+    assert "summary-source-line" in sent
+    route(qtbot, window, "write a haiku about the sea")
+    assert gen["openrouter"].stream_calls[1]["user"] == "write a haiku about the sea"
+
+
+def test_stop_abandons_generation(qtbot, window, jev, gen):
+    started = []
+    window.start_command = lambda command: started.append(command)
+    release = threading.Event()
+    gen["openrouter"].release = release
+    jev.result = decision("shell_request", 0.95)
+    type_command(qtbot, window, "list files")
+    qtbot.waitUntil(lambda: window.run_state is RunState.THINKING, timeout=3000)
+    assert window.stop_button.isEnabled()
+    window.stop_requested.emit()
+    assert window.run_state is RunState.IDLE
+    assert last_line(window) == "cancelled — AI lookup abandoned"
+    release.set()
+    qtbot.wait(200)
+    assert "proposed:" not in window.output.toPlainText()
+    assert started == []
+
+
+def test_stop_during_answer(qtbot, window, jev, gen):
+    release = threading.Event()
+    gen["openrouter"].release = release
+    gen["openrouter"].chunks = ["one ", "two ", "three"]
+    jev.result = decision("ask_ai", 0.95)
+    type_command(qtbot, window, "tell me a story")
+    qtbot.waitUntil(lambda: window.run_state is RunState.THINKING, timeout=3000)
+    window.stop_requested.emit()
+    release.set()
+    qtbot.wait(200)
+    assert window.run_state is RunState.IDLE
+    assert "three" not in window.output.toPlainText()
+
+
+def test_gui_thread_not_blocked_by_generator(qtbot, window, jev, gen):
+    window.start_command = lambda command: None
+    release = threading.Event()
+    gen["openrouter"].release = release
+    jev.result = decision("shell_request", 0.95)
+    ticks = []
+    timer = QTimer()
+    timer.setInterval(20)
+    timer.timeout.connect(lambda: ticks.append(1))
+    timer.start()
+    type_command(qtbot, window, "list files")
+    qtbot.wait(200)
+    assert len(ticks) >= 5
+    release.set()
+    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=3000)
+    timer.stop()

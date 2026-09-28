@@ -133,15 +133,46 @@ def test_web_search_uses_deterministic_extractor():
 
 
 @pytest.mark.parametrize(
-    "label", ["shell_request", "open_file", "open_directory", "open_application"]
+    "label", ["shell_request", "ask_ai", "open_file", "open_directory", "open_application"]
 )
-def test_non_trivial_intents_are_display_only(label):
+def test_intents_needing_the_generator_or_a_target_get_no_decision(label):
+    # Stage 8: shell_request/ask_ai go to the generator (started by the GUI), open_* to target
+    # resolution; the raw text never becomes a command.
     out = router.route_ai("rm everything", {}, FakeClassifier(decision(label, 0.99)), AppConfig())
     assert out.ai.gate is Gate.ACT
-    assert out.decision is None  # never falls back to running the raw text
+    assert out.decision is None
+    assert out.no_generator is False
 
 
-@pytest.mark.parametrize("label", ["help", "ask_ai", "unknown"])
+@pytest.mark.parametrize("label", ["shell_request", "ask_ai"])
+def test_no_generator_available(label):
+    out = router.route_ai(
+        "what is using my RAM?",
+        {},
+        FakeClassifier(decision(label, 0.95)),
+        AppConfig(),
+        generator_ok=False,
+    )
+    assert out.kind is OutcomeKind.AI and out.no_generator
+    assert out.note == "No AI generator available."
+    assert out.decision is None
+
+
+def test_no_generator_does_not_affect_other_intents():
+    out = router.route_ai("x", {}, FakeClassifier(decision()), AppConfig(), generator_ok=False)
+    assert not out.no_generator and out.decision.intent is Intent.WEB_SEARCH
+
+
+def test_no_generator_below_act_is_just_the_chooser():
+    jev = FakeClassifier(decision("shell_request", 0.6, p=0.6))
+    out = router.route_ai("x", {}, jev, AppConfig(), generator_ok=False)
+    assert out.ai.gate is Gate.CHOOSE and not out.no_generator
+    text = router.format_choices(out.ai, generator_ok=False)
+    assert "run a command" not in text and "ask AI" not in text
+    assert "run a command 60%" in router.format_choices(out.ai)
+
+
+@pytest.mark.parametrize("label", ["help", "unknown"])
 def test_simple_intents_get_a_decision(label):
     out = router.route_ai("x", {}, FakeClassifier(decision(label, 0.9)), AppConfig())
     assert out.decision.intent is router.JEV_TO_INTENT[label]
@@ -373,3 +404,49 @@ def test_full_route_uses_session_cwd(project, apps):
     client = FakeClassifier(decision("open_file", 0.95), target("c02"))
     out = router.route("open the README", session, AppConfig(), apps, client, env=KEY_ENV)
     assert out.decision.target == str(project / "README.md")
+
+
+# --- generator display ---------------------------------------------------------------------------
+
+
+def proposal(**kw):
+    from somaari_ai.ai.generator import Proposal
+
+    fields = {
+        "command": "ps aux --sort=-%mem | head",
+        "explanation": "Shows the top memory users.",
+        "cannot": False,
+        "provider": "openrouter",
+        "model": "meta-llama/llama-3.3-70b-instruct:free",
+        "latency_ms": 900,
+    }
+    return Proposal(**{**fields, **kw})
+
+
+def test_format_proposal_names_provider_and_model():
+    assert router.format_proposal(proposal()) == (
+        "[AI via openrouter · meta-llama/llama-3.3-70b-instruct:free] proposed: "
+        "ps aux --sort=-%mem | head — Shows the top memory users."
+    )
+
+
+def test_format_cannot():
+    p = proposal(command="", explanation="cannot: which file?", cannot=True, provider="anthropic")
+    assert router.format_proposal(p).endswith("] cannot: which file?")
+    p2 = proposal(command="", explanation="No idea", cannot=True)
+    assert router.format_proposal(p2).endswith("] cannot: No idea")
+
+
+def test_risk_hint_threshold():
+    from somaari_ai.ai.jev_questions import DESTRUCTIVE_RISK_THRESHOLD
+
+    low = router.route_ai(
+        "x", {}, FakeClassifier(decision("shell_request", 0.9, risk=0.1)), AppConfig()
+    )
+    high = router.route_ai(
+        "x",
+        {},
+        FakeClassifier(decision("shell_request", 0.9, risk=DESTRUCTIVE_RISK_THRESHOLD)),
+        AppConfig(),
+    )
+    assert router.risk_hint(low.ai) is False and router.risk_hint(high.ai) is True

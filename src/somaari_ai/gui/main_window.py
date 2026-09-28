@@ -2,15 +2,18 @@
 
 Input goes through router.py: builtins (cd, export, …) → detector (URL, path, search, app,
 shell) on the GUI thread, then Jev on the worker pool for anything the detector can't place.
-Every shell command then goes through security.validate(): allow runs, confirm asks first
-(ConfirmDialog), block never runs. Approved commands go to the terminal handoff (full-screen
-programs, sudo) or the PTY executor on the worker pool; the rest open detached via openers.
-One foreground job (command or Jev lookup) at a time.
+A confident shell_request goes to the generator (worker pool) for one proposed command, which
+is shown and then treated like any other command with origin "ai"; ask_ai streams a text
+answer and never runs anything. Every shell command goes through security.validate(): allow
+runs, confirm asks first (ConfirmDialog), block never runs. Approved commands go to the
+terminal handoff (full-screen programs, sudo) or the PTY executor on the worker pool; the rest
+open detached via openers. One foreground job (command, Jev lookup or AI answer) at a time.
 """
 
 from __future__ import annotations
 
 import logging
+import threading
 from enum import StrEnum
 from pathlib import Path
 
@@ -26,11 +29,19 @@ from PySide6.QtWidgets import (
 )
 
 from somaari_ai import __version__, openers, router, security
+from somaari_ai.ai.generator import (
+    BAD_PROPOSAL_MESSAGE,
+    Generator,
+    GeneratorError,
+    OutputTail,
+    Proposal,
+    answer_input,
+)
 from somaari_ai.ai.jev_client import JevClient, jev_available
 from somaari_ai.builtins import Action, BuiltinResult, run_builtin
 from somaari_ai.candidates import Candidate
 from somaari_ai.config import AppConfig, get_config
-from somaari_ai.context import build_jev_state
+from somaari_ai.context import build_generator_context, build_jev_state
 from somaari_ai.detector import DetectContext
 from somaari_ai.executor import (
     CommandRunner,
@@ -53,18 +64,21 @@ from somaari_ai.gui.terminal_view import (
     resolve_font,
 )
 from somaari_ai.gui.worker import JobContext, Worker, WorkerPool
-from somaari_ai.models import Gate, Intent, RouteDecision
+from somaari_ai.models import AiRoute, Gate, Intent, RouteDecision
 from somaari_ai.session import Session
 
 log = logging.getLogger(__name__)
 
 CHOOSE_SCHEME = "choose"  # chooser link hrefs: choose:<serial>:<candidate id>
+ACTION_SCHEME = "act"  # no-generator chooser: act:<serial>:search|type|cancel
+EDIT_SCHEME = "edit"  # edit:<serial> puts that AI proposal into the input
 
 
 class RunState(StrEnum):
     IDLE = "Idle"
     RUNNING = "Running"
     ROUTING = "Routing…"  # waiting for Jev
+    THINKING = "Thinking…"  # waiting for the generator (proposal or answer)
     STOPPING = "Stopping…"
 
 
@@ -101,8 +115,13 @@ class MainWindow(QMainWindow):
         self.settings_dialog: SettingsDialog | None = None
         self.confirm_dialog: ConfirmDialog | None = None
         self.jev = JevClient(self._config)
+        self.generator = Generator(self._config)
         self._chooser: dict[str, Candidate] = {}  # the current target chooser, by candidate id
         self._chooser_serial = 0
+        self._action_request = ""  # the request behind the current no-generator chooser
+        self._proposal = ""  # the last AI-proposed command (Alt+E / edit link)
+        self._proposal_serial = 0
+        self._output_tail = OutputTail(self._config.privacy.output_chars)  # "summarise that"
 
         font = resolve_font(ui.font_family, ui.font_size)
         self.output = TerminalView(ui.theme, self._config.terminal.scrollback_lines)
@@ -145,6 +164,7 @@ class MainWindow(QMainWindow):
         self.output.copy_requested.connect(self.copy_selection)
         self.output.link_activated.connect(self._on_link)
         self.input.eof_requested.connect(self.close)
+        self.input.edit_requested.connect(self.edit_proposal)
         self.run_button.clicked.connect(lambda: self.input.submit())
         self.stop_button.clicked.connect(lambda: self.stop_requested.emit())
         self.stop_requested.connect(self._on_stop)
@@ -167,7 +187,9 @@ class MainWindow(QMainWindow):
 
     def set_run_state(self, state: RunState) -> None:
         self.status_label.setText(state.value)
-        self.stop_button.setEnabled(state in (RunState.RUNNING, RunState.ROUTING))
+        self.stop_button.setEnabled(
+            state in (RunState.RUNNING, RunState.ROUTING, RunState.THINKING)
+        )
 
     @property
     def ai_status(self) -> AiStatus:
@@ -222,8 +244,6 @@ class MainWindow(QMainWindow):
                 self.output.append_line(decision.reason, OutputKind.STDERR)
         elif decision.intent is Intent.HELP:
             self._run_builtin("help")
-        elif decision.intent is Intent.ASK_AI:
-            self.output.append_line("AI answers arrive in a later stage.", OutputKind.SYSTEM)
         else:
             try:
                 self._open(decision)
@@ -236,23 +256,26 @@ class MainWindow(QMainWindow):
         """Ask Jev on the worker pool; the GUI stays responsive and Stop cancels the wait."""
         ok, reason = jev_available(self._config)
         if not ok:
-            self._on_ai_routed(router.unavailable(reason), text)
+            self._on_ai_routed(router.unavailable(reason), text=text)
             return
-        cwd, env, cfg, apps, client = (
+        cwd, env, cfg, apps, client, generator = (
             self.session.cwd,
             dict(self.session.env),
             self._config,
             self.apps,
             self.jev,
+            self.generator,
         )
 
-        def job(ctx: JobContext) -> router.RouteOutcome:
+        def job(ctx: JobContext) -> tuple[router.RouteOutcome, bool]:
             state = build_jev_state(text, cwd, env, cfg, apps)
             gatherer = router.make_gatherer(cwd, env, cfg, apps)
-            return router.route_ai(text, state, client, cfg, gatherer)
+            generator_ok, _ = generator.available()  # config/keys; may probe local Ollama
+            outcome = router.route_ai(text, state, client, cfg, gatherer, generator_ok)
+            return outcome, generator_ok
 
         worker = Worker(job, name="jev")
-        worker.signals.finished.connect(lambda outcome: self._on_ai_routed(outcome, text))
+        worker.signals.finished.connect(lambda result: self._on_ai_routed(*result, text=text))
         worker.signals.failed.connect(self._on_ai_failed)
         worker.signals.done.connect(lambda: self._on_job_done(worker))
         self._job = worker
@@ -260,7 +283,9 @@ class MainWindow(QMainWindow):
         self.set_run_state(RunState.ROUTING)
         self.pool.start(worker)
 
-    def _on_ai_routed(self, outcome: router.RouteOutcome, text: str = "") -> None:
+    def _on_ai_routed(
+        self, outcome: router.RouteOutcome, generator_ok: bool = True, text: str = ""
+    ) -> None:
         if outcome.kind is router.OutcomeKind.UNAVAILABLE:
             off = outcome.error_kind in ("disabled", "cloud off")
             self.set_ai_status(AiStatus.OFF if off else AiStatus.OFFLINE)
@@ -280,6 +305,15 @@ class MainWindow(QMainWindow):
         ai = outcome.ai
         self.output.append_line(router.format_decision(ai), OutputKind.SYSTEM)
         if ai.gate is Gate.ACT:
+            if outcome.no_generator:
+                self._show_no_generator(text)
+                return
+            if ai.intent is Intent.SHELL:
+                self.generate_command(text, ai)
+                return
+            if ai.intent is Intent.ASK_AI:
+                self.answer(text)
+                return
             if outcome.target is not None and outcome.decision is not None:
                 self.output.append_line(router.format_target(outcome), OutputKind.SYSTEM)
             if outcome.decision is not None:
@@ -297,7 +331,9 @@ class MainWindow(QMainWindow):
             return
         if ai.gate is Gate.UNSURE:
             self.output.append_line(router.UNSURE_MESSAGE, OutputKind.SYSTEM)
-        self.output.append_line(router.format_choices(ai), OutputKind.SYSTEM)
+        self.output.append_line(
+            router.format_choices(ai, generator_ok=generator_ok), OutputKind.SYSTEM
+        )
 
     # --- target chooser --------------------------------------------------------------------
 
@@ -312,8 +348,18 @@ class MainWindow(QMainWindow):
 
     def _on_link(self, href: str) -> None:
         scheme, _, rest = href.partition(":")
-        serial, _, cid = rest.partition(":")
-        candidate = self._chooser.get(cid) if serial == str(self._chooser_serial) else None
+        serial, _, key = rest.partition(":")
+        if scheme == EDIT_SCHEME:
+            if serial == str(self._proposal_serial) and self._proposal:
+                self.edit_proposal()
+            else:
+                self.output.append_line("that proposal has expired", OutputKind.SYSTEM)
+            return
+        current = serial == str(self._chooser_serial)
+        if scheme == ACTION_SCHEME and current and self._action_request:
+            self._run_action(key)
+            return
+        candidate = self._chooser.get(key) if current else None
         if scheme != CHOOSE_SCHEME or candidate is None:
             self.output.append_line(
                 "that choice has expired — type the request again", OutputKind.SYSTEM
@@ -324,18 +370,141 @@ class MainWindow(QMainWindow):
 
     def _expire_chooser(self) -> None:
         self._chooser = {}
+        self._action_request = ""
+
+    def _show_no_generator(self, text: str) -> None:
+        """ "No AI generator available." + web search / type it myself / cancel."""
+        self.output.append_line(router.NO_GENERATOR_MESSAGE, OutputKind.SYSTEM)
+        self._chooser_serial += 1
+        self._chooser = {}
+        self._action_request = text
+        for i, (action, label) in enumerate(router.NO_GENERATOR_ACTIONS.items(), 1):
+            self.output.append_link(
+                f"  {i}) {label}", f"{ACTION_SCHEME}:{self._chooser_serial}:{action}"
+            )
+
+    def _run_action(self, action: str) -> None:
+        text = self._action_request
+        self._expire_chooser()
+        if action == "search":
+            query = router.web_query(text, self._config.search.prefixes)
+            decision = RouteDecision(intent=Intent.WEB_SEARCH, source="user", search_query=query)
+            self._carry_out(decision, text)
+        elif action == "type":
+            self.input.setText(text)
+            self.output.append_line("type the command you want and press Enter", OutputKind.SYSTEM)
+        else:
+            self.output.append_line("cancelled — nothing was run", OutputKind.SYSTEM)
+        self.input.setFocus()
+
+    # --- generator -------------------------------------------------------------------------
+
+    def _start_ai_job(self, worker: Worker, text: str) -> None:
+        worker.signals.done.connect(lambda: self._on_job_done(worker))
+        self._job = worker
+        self._job_command = text
+        self.set_run_state(RunState.THINKING)
+        self.pool.start(worker)
+
+    def generate_command(self, text: str, ai: AiRoute) -> None:
+        """Ask the generator for one command (worker pool); then the normal policy path."""
+        gen_ctx = build_generator_context(text, self.session.cwd, self._config)
+        generator, cancel = self.generator, threading.Event()
+
+        def job(ctx: JobContext) -> Proposal | GeneratorError:
+            try:
+                return generator.generate_command(gen_ctx, cancel)
+            except GeneratorError as e:
+                return e
+
+        worker = Worker(job, name="generator", on_cancel=cancel.set)
+        worker.signals.finished.connect(lambda result: self._on_proposal(result, ai))
+        worker.signals.failed.connect(self._on_generator_failed)
+        self._start_ai_job(worker, text)
+
+    def _on_proposal(self, result: Proposal | GeneratorError, ai: AiRoute) -> None:
+        if isinstance(result, GeneratorError):
+            self.output.append_line(result.message, OutputKind.STDERR)
+            return
+        self.output.append_line(router.format_proposal(result), OutputKind.AI)
+        if result.cannot:
+            return
+        self._proposal = result.command
+        self._proposal_serial += 1
+        self.output.append_link("  edit instead (Alt+E)", f"{EDIT_SCHEME}:{self._proposal_serial}")
+        self.run_shell(result.command, "ai", ai_risk_hint=router.risk_hint(ai))
+
+    def _on_generator_failed(self, message: str) -> None:
+        # generate_command/answer report provider failures themselves; this is a bug.
+        self.output.end_stream()
+        self.output.append_line(BAD_PROPOSAL_MESSAGE, OutputKind.STDERR)
+
+    def edit_proposal(self) -> None:
+        """Alt+E / the edit link: the last proposal goes into the input to change and send.
+
+        Sent from the input it is the user's own command (user-origin policy): they read it.
+        """
+        if not self._proposal:
+            return
+        self.input.setText(self._proposal)
+        self.input.setFocus()
+
+    def answer(self, text: str) -> None:
+        """ask_ai: stream a text answer into the view. There is no execution path here."""
+        prompt = answer_input(text, self._output_tail.text, self._config)
+        generator, cancel = self.generator, threading.Event()
+
+        def job(ctx: JobContext) -> None:
+            try:
+                for event in generator.answer(prompt, cancel):
+                    if ctx.cancelled:
+                        return
+                    if event.kind == "header":
+                        ctx.emit(f"[AI via {event.provider} · {event.model}]", OutputKind.SYSTEM)
+                    elif event.kind == "text":
+                        ctx.emit(event.text, OutputKind.AI)
+                    else:
+                        ctx.emit(event.text, OutputKind.STDERR)
+            except GeneratorError as e:
+                if not ctx.cancelled:
+                    ctx.emit(e.message, OutputKind.STDERR)
+
+        worker = Worker(job, name="answer", on_cancel=cancel.set)
+        worker.signals.output.connect(
+            lambda chunk, kind: self._on_answer_output(worker, chunk, kind)
+        )
+        worker.signals.failed.connect(self._on_generator_failed)
+        self._start_ai_job(worker, text)
+
+    def _on_answer_output(self, worker: Worker, text: str, kind: str) -> None:
+        if worker is not self._job:
+            return  # stopped: drop anything still in flight
+        if kind == OutputKind.AI:
+            self.output.feed(text, OutputKind.AI)
+            return
+        self.output.end_stream()
+        self.output.append_line(
+            text, OutputKind.AI if kind == OutputKind.SYSTEM else OutputKind.STDERR
+        )
+        if kind == OutputKind.SYSTEM and not self.output.at_line_start():
+            self.output.append("\n")
 
     def _on_ai_failed(self, message: str) -> None:
         # route_ai maps Jev failures itself; this is an unexpected bug (already logged).
         self.set_ai_status(AiStatus.ERROR)
         self.output.append_line(router.BAD_DECISION_MESSAGE, OutputKind.STDERR)
 
-    def run_shell(self, command: str, origin: security.Origin = "user") -> None:
-        """The one way into the shell: policy check, then confirmation if needed, then run."""
+    def run_shell(
+        self, command: str, origin: security.Origin = "user", ai_risk_hint: bool = False
+    ) -> None:
+        """The one way into the shell: policy check, then confirmation if needed, then run.
+
+        `ai_risk_hint` (Jev judged the request destructive) can only raise allow → confirm.
+        """
         ctx = security.SecurityContext.create(
             self.session.cwd, self.session.env, self._config.security
         )
-        result = security.validate(command, origin, ctx)
+        result = security.validate(command, origin, ctx, ai_risk_hint=ai_risk_hint)
         if result.verdict is security.Verdict.ALLOW:
             self._dispatch(result)
             return
@@ -461,6 +630,7 @@ class MainWindow(QMainWindow):
         worker.signals.done.connect(lambda: self._on_job_done(worker))
         if not self.output.at_line_start():
             self.output.append("\n")  # output starts below the echoed prompt line
+        self._output_tail.reset()
         self._job = worker
         self._job_command = command
         self.set_run_state(RunState.RUNNING)
@@ -472,6 +642,7 @@ class MainWindow(QMainWindow):
             self.output.append_line(text, OutputKind.SYSTEM)
         else:
             self.output.feed(text, OutputKind(kind))
+            self._output_tail.feed(text)
 
     def _on_job_failed(self, message: str) -> None:
         self.output.end_stream()
@@ -488,11 +659,13 @@ class MainWindow(QMainWindow):
     def _on_stop(self) -> None:
         if self._job is None:
             return
-        if self.run_state is RunState.ROUTING:
-            # The HTTP call can't be interrupted; drop its answer and free the prompt now.
+        if self.run_state in (RunState.ROUTING, RunState.THINKING):
+            # An HTTP call can't be interrupted; drop its answer and free the prompt now.
+            # (A streaming answer also sees the cancel and closes its connection.)
             self._job.cancel()  # its finished signal is then never emitted
             self._job = None
             self._job_command = ""
+            self.output.end_stream()
             self.set_run_state(RunState.IDLE)
             self.output.append_line("cancelled — AI lookup abandoned", OutputKind.SYSTEM)
         elif self.run_state is RunState.RUNNING:
@@ -516,6 +689,7 @@ class MainWindow(QMainWindow):
         if not self.pool.shutdown(wait_ms):
             log.warning("background jobs still running at close")
         self.jev.close()
+        self.generator.close()
         super().closeEvent(event)
 
     # --- look ------------------------------------------------------------------------------

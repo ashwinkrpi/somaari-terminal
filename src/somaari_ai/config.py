@@ -253,23 +253,47 @@ class JevConfig(_Section):
 
 
 ProviderName = Literal["anthropic", "openrouter", "ollama"]
+CloudProviderName = Literal["anthropic", "openrouter"]
 
 
 class GeneratorConfig(_Section):
     # Free tier first (OpenRouter's Free Models Router), Claude API as the fallback.
     providers: list[ProviderName] = Field(default_factory=lambda: ["openrouter", "anthropic"])
-    # None = not configured yet; the Anthropic id is confirmed against provider docs in Stage 8.
-    models: dict[ProviderName, str | None] = Field(
-        default_factory=lambda: {"anthropic": None, "openrouter": "openrouter/free"}
+    # Model per cloud provider (ids checked against the provider docs; Ollama: ollama.model).
+    models: dict[CloudProviderName, str] = Field(
+        default_factory=lambda: {"openrouter": "openrouter/free", "anthropic": "claude-haiku-4-5"}
     )
-    timeout_s: float = Field(default=20.0, gt=0)
-    max_tokens: int = Field(default=512, ge=16)
+    # Seconds per request. Generous for OpenRouter: some free models are reasoning models.
+    timeouts: dict[CloudProviderName, float] = Field(
+        default_factory=lambda: {"openrouter": 45.0, "anthropic": 20.0}
+    )
+    max_tokens: int = Field(default=512, ge=16, le=4096)  # visible output of a command proposal
+    answer_max_tokens: int = Field(default=1024, ge=16, le=8192)  # ask_ai answers
+    # Added to OpenRouter's max_tokens: free reasoning models count their thinking against it.
+    openrouter_reasoning_tokens: int = Field(default=1024, ge=0, le=8192)
+    max_request_chars: int = Field(default=4000, ge=100, le=20000)  # longer requests are cut
 
     @field_validator("providers")
     @classmethod
     def _unique(cls, v: list[str]) -> list[str]:
         if len(set(v)) != len(v):
             raise ValueError("providers must not repeat")
+        return v
+
+    @field_validator("models")
+    @classmethod
+    def _models_non_empty(cls, v: dict[str, str]) -> dict[str, str]:
+        for name, model in v.items():
+            if not model.strip():
+                raise ValueError(f"generator.models.{name} must not be empty")
+        return {k: m.strip() for k, m in v.items()}
+
+    @field_validator("timeouts")
+    @classmethod
+    def _timeouts_positive(cls, v: dict[str, float]) -> dict[str, float]:
+        for name, seconds in v.items():
+            if seconds <= 0:
+                raise ValueError(f"generator.timeouts.{name} must be > 0")
         return v
 
 
@@ -284,6 +308,9 @@ class PrivacyConfig(_Section):
     allow_cloud: bool = True
     share_paths: bool = False  # send full paths to AI services (default: folder names only)
     share_filenames: bool = True  # send file/folder names of open-candidates to Jev
+    # "summarise that": at most this many characters of the last command's output (its tail,
+    # redacted) go to the generator. 0 = never send command output.
+    output_chars: int = Field(default=2000, ge=0, le=20000)
 
 
 class LoggingConfig(_Section):

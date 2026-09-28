@@ -50,3 +50,10 @@
 - [2026-09-28] Clickable chooser lines in the output (hand cursor, expire on the next request; forged or stale links open nothing) — pick the right file with one click
 - [2026-09-28] Config: candidates.* (recent_dirs, recent_limit, cwd_depth, max_candidates, scan_time_s, bookmarks) and privacy.share_filenames; README privacy section — control what is scanned and sent
 - [2026-09-28] scripts/jev_smoke.py --targets: live target-resolution table on a temporary fixture home — check picks without touching real files
+- [2026-09-28] Stage 8 ai/generator.py: provider chain OpenRouter `openrouter/free` → Claude `claude-haiku-4-5` (→ Ollama if enabled) with fallback on any provider error, one retry on invalid JSON, strict Pydantic parsing and "cannot" as a final answer — plain-English requests become one checked command
+- [2026-09-28] ai/openrouter_client.py (httpx2, strict json_schema + require_parameters, SSE streaming, records the free model used), ai/anthropic_client.py (official SDK, lazy), ai/ollama_client.py (detect only, never start/pull) — free tier first, Claude when it fails
+- [2026-09-28] shell_request flow: `[AI via provider · model] proposed: …` → security.validate(origin="ai", Jev risk hint) → run / confirm / block; Alt+E or "edit instead" puts it in the input — AI commands are never run unchecked
+- [2026-09-28] ask_ai: streamed `[AI via …]` answers, "summarise that" sends the redacted tail of the last output; no execution path — answers questions in the terminal
+- [2026-09-28] "No AI generator available." + clickable chooser (web search / type it myself / cancel) when no key, cloud off or Ollama down — the app stays useful without AI
+- [2026-09-28] Config: generator.models.anthropic = claude-haiku-4-5, per-provider generator.timeouts, answer_max_tokens, openrouter_reasoning_tokens, max_request_chars, privacy.output_chars; prompts/command_generator.txt and answer.txt — tunable limits and privacy
+- [2026-09-28] scripts/generator_smoke.py: live provider/model/latency/proposal/verdict table (never executes) — check the generator on real models when keys are present

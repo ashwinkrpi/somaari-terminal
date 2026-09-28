@@ -1,7 +1,8 @@
-"""State sent to Jev: small, named, relevant fields only (see docs.typesafe.ai/concepts/state).
+"""What AI services are told: small, named, relevant fields only.
 
+Jev gets a state (docs.typesafe.ai/concepts/state); the command generator gets a GenContext.
 Privacy: the working directory goes out as its folder name only, unless privacy.share_paths.
-Stage 9 adds recent turns; Stage 7 adds candidate files.
+Never environment variables or command output. Stage 9 adds recent turns.
 """
 
 from __future__ import annotations
@@ -12,9 +13,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from somaari_ai.ai.generator import GenContext, cap
 from somaari_ai.candidates import Candidate
 from somaari_ai.config import AppConfig
 from somaari_ai.openers import AppRegistry
+from somaari_ai.redact import redact_text
 
 MAX_APPS = 30
 
@@ -60,3 +63,13 @@ def build_target_state(text: str, folder: str, candidates: list[Candidate]) -> d
         "current_folder": folder,
         "candidates": {c.id: c.label for c in candidates},
     }
+
+
+def build_generator_context(text: str, cwd: Path, cfg: AppConfig) -> GenContext:
+    """Everything the command generator sees: the request (capped, redacted), OS, shell, folder."""
+    return GenContext(
+        request=redact_text(cap(text, cfg.generator.max_request_chars)),
+        os=os_name(),
+        shell=Path(cfg.terminal.shell).name or "bash",
+        current_folder=folder_label(cwd, cfg),
+    )

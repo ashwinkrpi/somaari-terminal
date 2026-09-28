@@ -7,7 +7,13 @@ import logging
 import pytest
 
 from somaari_ai import config, openers
-from somaari_ai.ai import decision_log, jev_client
+from somaari_ai.ai import (
+    anthropic_client,
+    decision_log,
+    jev_client,
+    ollama_client,
+    openrouter_client,
+)
 from somaari_ai.session import PRIVATE_ENV_KEYS
 
 
@@ -47,9 +53,10 @@ def launches(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_live_ai(monkeypatch):
-    """No test ever calls a real AI service: keys are removed and the SDK client can't be built.
+    """No test ever calls a real AI service: keys are removed and no live client can be built.
 
-    Tests that exercise JevClient pass an httpx2 MockTransport (see test_jev_client.py).
+    Tests that exercise JevClient or a generator provider pass an httpx2 MockTransport
+    (see test_jev_client.py, test_openrouter_client.py, …).
     """
     for key in PRIVATE_ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
@@ -61,5 +68,19 @@ def no_live_ai(monkeypatch):
         return real_build(self)
 
     monkeypatch.setattr(jev_client.JevClient, "_sdk_client", guarded)
+
+    for cls, method in (
+        (openrouter_client.OpenRouterClient, "_http"),
+        (anthropic_client.AnthropicClient, "_sdk"),
+        (ollama_client.OllamaClient, "_http"),
+    ):
+        real = getattr(cls, method)
+
+        def guarded_provider(self, _real=real, _cls=cls):
+            if self._transport is None:
+                raise AssertionError(f"test tried to build a live {_cls.__name__}")
+            return _real(self)
+
+        monkeypatch.setattr(cls, method, guarded_provider)
     yield
     decision_log.close_decision_log()
