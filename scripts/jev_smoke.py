@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """Live Jev smoke test: Part E inputs → answer / confidence / latency table.
 
-Makes one real TypeSafe request per input (about 16), so it needs TYPESAFE_API_KEY (environment
-or .env). Never run by the test suite. Usage: .venv/bin/python scripts/jev_smoke.py
+Makes one real TypeSafe request per input (about 19), so it needs TYPESAFE_API_KEY (environment
+or .env). Never run by the test suite.
+
+    .venv/bin/python scripts/jev_smoke.py            # intent routing
+    .venv/bin/python scripts/jev_smoke.py --targets  # Stage 7 target resolution (temp folders)
 """
 
 from __future__ import annotations
 
+import os
 import statistics
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 from somaari_ai.ai.jev_client import JevClient, JevError, jev_available
@@ -17,7 +23,7 @@ from somaari_ai.config import get_config
 from somaari_ai.context import build_jev_state
 from somaari_ai.envfile import load_api_keys
 from somaari_ai.openers import AppRegistry
-from somaari_ai.router import gate_for
+from somaari_ai.router import gate_for, make_gatherer, route_ai
 from somaari_ai.session import Session
 
 # (input, expected Jev option or None) — from docs/BUILD-PLAN.md Part E, plus a few extra intents.
@@ -53,6 +59,97 @@ def short(text: str, width: int = 38) -> str:
     return text if len(text) <= width else text[: width - 1] + "…"
 
 
+TARGET_CASES = [
+    # (request, cwd relative to the fake home, expected candidate file/folder name or None)
+    ("open the README", "code/proj", "README.md"),
+    ("open the PDF I downloaded yesterday", "code/proj", "invoice.pdf"),
+    ("open my project folder", "Music", "code"),
+    ("open the pictures folder", "code/proj", "Pictures"),
+    ("open the python file", "code/proj", "main.py"),
+    ("open the banana recipe", "code/proj", None),
+    ("open the text editor", "code/proj", "application"),
+]
+
+
+def _fake_home(root: Path) -> None:
+    day = 86400
+    now = time.time()
+
+    def touch(rel: str, age: float, text: str = "x") -> None:
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        os.utime(path, (now - age, now - age))
+
+    touch("code/proj/README.md", 3 * day)
+    touch("code/proj/main.py", 2 * 3600)
+    touch("code/proj/setup.cfg", 5 * day)
+    touch("Downloads/invoice.pdf", day + 3600)
+    touch("Downloads/manual.pdf", 20 * day)
+    touch("Downloads/photo.jpg", 3600)
+    for folder in ("Music", "Pictures", "Documents"):
+        (root / folder).mkdir(exist_ok=True)
+
+
+def targets_main(cfg) -> int:
+    from somaari_ai.config import AppConfig
+
+    with tempfile.TemporaryDirectory(prefix="somaari-smoke-") as tmp:
+        home = Path(tmp)
+        _fake_home(home)
+        data = cfg.model_dump()
+        data["candidates"]["bookmarks"] = {"projects": str(home / "code")}
+        data["candidates"]["recent_dirs"] = [str(home / d) for d in ("Downloads", "Documents")]
+        cfg = AppConfig.model_validate(data)
+        apps = AppRegistry.from_config(cfg.applications)
+        client = JevClient(cfg)
+        env = {**os.environ, "HOME": str(home)}
+        print(f"model {cfg.jev.model} · questions {QUESTIONS_VERSION}\n")
+        print("| request                              | intent (conf)          | result"
+              "                               | tgt conf | exists | ok |")  # fmt: skip
+        print("|" + "-" * 38 + "|" + "-" * 24 + "|" + "-" * 38 + "|----------|--------|----|")
+        hits = total = errors = 0
+        try:
+            for text, cwd_rel, expected in TARGET_CASES:
+                cwd = home / cwd_rel
+                state = build_jev_state(text, cwd, env, cfg, apps)
+                out = route_ai(text, state, client, cfg, make_gatherer(cwd, env, cfg, apps))
+                if out.ai is None:
+                    errors += 1
+                    print(f"| {short(text):<36} | ERROR: {out.message}")
+                    continue
+                intent = f"{out.ai.jev_intent} ({out.ai.confidence:.2f})"
+                if out.decision is not None and out.target is not None:
+                    name = (
+                        "application"
+                        if out.decision.application
+                        else Path(out.decision.target or "").name
+                    )
+                    result = f"open {out.decision.application or name}"
+                elif out.choices:
+                    name = None
+                    result = "chooser: " + ", ".join(
+                        c.display.split(" — ")[0] for c in out.choices[:3]
+                    )
+                else:
+                    name = None
+                    result = out.note or "(no target step)"
+                t = out.target
+                conf = f"{t.confidence:.2f}" if t else "—"
+                exists = f"{t.exists:.2f}" if t else "—"
+                ok = name == expected
+                total += 1
+                hits += ok
+                print(
+                    f"| {short(text, 36):<36} | {intent:<22} | {short(result, 36):<36} "
+                    f"| {conf:<8} | {exists:<6} | {'✓' if ok else '✗'}  |"
+                )
+        finally:
+            client.close()
+        print(f"\n{hits}/{total} as expected, {errors} errors")
+        return 1 if errors else 0
+
+
 def main() -> int:
     load_api_keys()
     cfg = get_config()
@@ -60,6 +157,8 @@ def main() -> int:
     if not ok:
         print(f"Jev not available ({reason}) — put TYPESAFE_API_KEY in .env to run this.")
         return 0
+    if "--targets" in sys.argv[1:]:
+        return targets_main(cfg)
     act, ask = thresholds(cfg)
     session = Session.create(cwd=Path.home())
     apps = AppRegistry.from_config(cfg.applications)

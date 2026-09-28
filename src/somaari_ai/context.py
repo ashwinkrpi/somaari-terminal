@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from somaari_ai.candidates import Candidate
 from somaari_ai.config import AppConfig
 from somaari_ai.openers import AppRegistry
 
@@ -46,4 +47,16 @@ def build_jev_state(
         "system": {"os": os_name(), "desktop": desktop_name(env)},
         "current_folder": folder_label(cwd, cfg),
         "installed_apps": apps.installed_aliases()[:MAX_APPS],
+    }
+
+
+def build_target_state(text: str, folder: str, candidates: list[Candidate]) -> dict[str, Any]:
+    """State for target resolution: the request and the candidates by opaque id.
+
+    Only labels go out (built per privacy.share_filenames / share_paths in candidates.py).
+    """
+    return {
+        "request": text.strip(),
+        "current_folder": folder,
+        "candidates": {c.id: c.label for c in candidates},
     }

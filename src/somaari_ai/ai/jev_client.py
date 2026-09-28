@@ -23,7 +23,11 @@ from somaari_ai.ai.jev_questions import (
     DESTRUCTIVE_QUESTION_ID,
     INTENT_QUESTION_ID,
     JEV_INTENTS,
+    NONE_OPTION,
+    TARGET_EXISTS_QUESTION_ID,
+    TARGET_QUESTION_ID,
     build_questions,
+    build_target_questions,
 )
 from somaari_ai.config import AppConfig
 from somaari_ai.redact import redact_text
@@ -101,6 +105,35 @@ class JevDecision(BaseModel):
         return sorted(self.probabilities.items(), key=lambda kv: kv[1], reverse=True)
 
 
+class TargetDecision(BaseModel):
+    """Jev's pick among candidate ids (or "none"), plus whether any candidate fits at all."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    choice: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    probabilities: dict[str, float]
+    exists: float = Field(ge=0.0, le=1.0)
+    options: tuple[str, ...]  # the ids we offered, "none" included
+    model: str
+    request_id: str | None = None
+    latency_ms: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _within_options(self) -> TargetDecision:
+        if self.choice not in self.options:
+            raise ValueError(f"target {self.choice!r} was not offered")
+        unknown = set(self.probabilities) - set(self.options)
+        if unknown:
+            raise ValueError(f"probabilities for ids never offered: {sorted(unknown)}")
+        if any(not 0.0 <= p <= 1.0 for p in self.probabilities.values()):
+            raise ValueError("probabilities must be within 0..1")
+        return self
+
+    def ranked(self) -> list[tuple[str, float]]:
+        return sorted(self.probabilities.items(), key=lambda kv: kv[1], reverse=True)
+
+
 def jev_available(cfg: AppConfig, env: Mapping[str, str] | None = None) -> tuple[bool, str]:
     """(available, reason) from config and key presence only — no network."""
     if not (cfg.router.ai_routing and cfg.jev.enabled):
@@ -113,15 +146,15 @@ def jev_available(cfg: AppConfig, env: Mapping[str, str] | None = None) -> tuple
 
 
 @functools.cache
-def _response_model() -> type:
-    """SystemOneResponse with our two answers as typed, required fields (SDK validates)."""
+def _response_model(choice_id: str, noul_id: str) -> type:
+    """SystemOneResponse with one Choice + one Noul answer as required fields (SDK validates)."""
     from pydantic import create_model
     from typesafe_sdk import ChoiceAnswer, NoulAnswer, SystemOneResponse
 
     return create_model(
-        "JevRoutingResponse",
+        f"Jev_{choice_id}_Response",
         __base__=SystemOneResponse,
-        **{INTENT_QUESTION_ID: (ChoiceAnswer, ...), DESTRUCTIVE_QUESTION_ID: (NoulAnswer, ...)},
+        **{choice_id: (ChoiceAnswer, ...), noul_id: (NoulAnswer, ...)},
     )
 
 
@@ -156,8 +189,8 @@ class JevClient:
                     raise JevAuthError(f"TypeSafe API key rejected: {e}") from None
             return self._client
 
-    def classify(self, state: Any) -> JevDecision:
-        """Ask the intent Choice + destructive-risk Noul in one request. Blocks; use a worker."""
+    def _ask(self, state: Any, questions: dict, choice_id: str, noul_id: str) -> tuple:
+        """One request; returns (response, latency_ms). Maps SDK errors to JevError types."""
         ok, reason = self.available()
         if not ok:
             raise JevUnavailable(f"Jev not available ({reason})")
@@ -166,7 +199,9 @@ class JevClient:
         client = self._sdk_client()
         started = time.monotonic()
         try:
-            response = client.system_one(state, build_questions(), response_model=_response_model())
+            response = client.system_one(
+                state, questions, response_model=_response_model(choice_id, noul_id)
+            )
         # Order matters: the validation error subclasses TypeSafeAPIError.
         except ts.TypeSafeAPIResponseValidationError as e:
             raise JevBadResponse(f"invalid decision received ({e.field_path})") from None
@@ -182,8 +217,13 @@ class JevClient:
             raise JevOffline("TypeSafe timed out") from None
         except ts.TypeSafeAPIConnectionError:
             raise JevOffline("cannot reach TypeSafe") from None
-        latency_ms = round((time.monotonic() - started) * 1000)
+        return response, round((time.monotonic() - started) * 1000)
 
+    def classify(self, state: Any) -> JevDecision:
+        """Ask the intent Choice + destructive-risk Noul in one request. Blocks; use a worker."""
+        response, latency_ms = self._ask(
+            state, build_questions(), INTENT_QUESTION_ID, DESTRUCTIVE_QUESTION_ID
+        )
         intent = getattr(response, INTENT_QUESTION_ID)
         risk = getattr(response, DESTRUCTIVE_QUESTION_ID)
         try:
@@ -199,6 +239,31 @@ class JevClient:
             )
         except ValidationError as e:
             log.warning("Jev answer outside our options: %s", e.errors()[0]["msg"])
+            raise JevBadResponse("invalid decision received") from None
+
+    def resolve_target(self, state: Any, ids: list[str]) -> TargetDecision:
+        """Pick one of the candidate ids listed in state (or "none"). Blocks; use a worker."""
+        response, latency_ms = self._ask(
+            state,
+            build_target_questions(ids),
+            TARGET_QUESTION_ID,
+            TARGET_EXISTS_QUESTION_ID,
+        )
+        target = getattr(response, TARGET_QUESTION_ID)
+        exists = getattr(response, TARGET_EXISTS_QUESTION_ID)
+        try:
+            return TargetDecision(
+                choice=target.choice,
+                confidence=target.confidence,
+                probabilities=dict(target.probabilities or {}),
+                exists=exists.noul,
+                options=(*ids, NONE_OPTION),
+                model=response.model,
+                request_id=response.request_id,
+                latency_ms=latency_ms,
+            )
+        except ValidationError as e:
+            log.warning("Jev target outside our candidates: %s", e.errors()[0]["msg"])
             raise JevBadResponse("invalid decision received") from None
 
     def close(self) -> None:

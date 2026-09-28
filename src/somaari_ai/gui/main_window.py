@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from somaari_ai import __version__, openers, router, security
 from somaari_ai.ai.jev_client import JevClient, jev_available
 from somaari_ai.builtins import Action, BuiltinResult, run_builtin
+from somaari_ai.candidates import Candidate
 from somaari_ai.config import AppConfig, get_config
 from somaari_ai.context import build_jev_state
 from somaari_ai.detector import DetectContext
@@ -56,6 +57,8 @@ from somaari_ai.models import Gate, Intent, RouteDecision
 from somaari_ai.session import Session
 
 log = logging.getLogger(__name__)
+
+CHOOSE_SCHEME = "choose"  # chooser link hrefs: choose:<serial>:<candidate id>
 
 
 class RunState(StrEnum):
@@ -98,6 +101,8 @@ class MainWindow(QMainWindow):
         self.settings_dialog: SettingsDialog | None = None
         self.confirm_dialog: ConfirmDialog | None = None
         self.jev = JevClient(self._config)
+        self._chooser: dict[str, Candidate] = {}  # the current target chooser, by candidate id
+        self._chooser_serial = 0
 
         font = resolve_font(ui.font_family, ui.font_size)
         self.output = TerminalView(ui.theme, self._config.terminal.scrollback_lines)
@@ -135,8 +140,10 @@ class MainWindow(QMainWindow):
         self.input.submitted.connect(self._on_submit)
         self.input.stop_requested.connect(self.stop_requested)
         self.input.clear_requested.connect(self.output.clear)
+        self.input.clear_requested.connect(self._expire_chooser)
         self.input.copy_requested.connect(self.copy_selection)
         self.output.copy_requested.connect(self.copy_selection)
+        self.output.link_activated.connect(self._on_link)
         self.input.eof_requested.connect(self.close)
         self.run_button.clicked.connect(lambda: self.input.submit())
         self.stop_button.clicked.connect(lambda: self.stop_requested.emit())
@@ -189,6 +196,7 @@ class MainWindow(QMainWindow):
         self.command_submitted.emit(command)
         if not command.strip():
             return
+        self._expire_chooser()  # a new request makes earlier choices stale
         if self._job is not None:
             self.output.append_line(
                 f"busy: `{self._job_command}` is still running — press Stop or Ctrl+C first",
@@ -240,7 +248,8 @@ class MainWindow(QMainWindow):
 
         def job(ctx: JobContext) -> router.RouteOutcome:
             state = build_jev_state(text, cwd, env, cfg, apps)
-            return router.route_ai(text, state, client, cfg)
+            gatherer = router.make_gatherer(cwd, env, cfg, apps)
+            return router.route_ai(text, state, client, cfg, gatherer)
 
         worker = Worker(job, name="jev")
         worker.signals.finished.connect(lambda outcome: self._on_ai_routed(outcome, text))
@@ -271,8 +280,14 @@ class MainWindow(QMainWindow):
         ai = outcome.ai
         self.output.append_line(router.format_decision(ai), OutputKind.SYSTEM)
         if ai.gate is Gate.ACT:
+            if outcome.target is not None and outcome.decision is not None:
+                self.output.append_line(router.format_target(outcome), OutputKind.SYSTEM)
             if outcome.decision is not None:
                 self._carry_out(outcome.decision, text)
+            elif outcome.choices:
+                self._show_target_choices(outcome.choices)
+            elif outcome.note:
+                self.output.append_line(outcome.note, OutputKind.SYSTEM)
             else:
                 self.output.append_line(
                     f"{router.CHOICE_LABELS[ai.jev_intent]}: arrives in a later stage — "
@@ -283,6 +298,32 @@ class MainWindow(QMainWindow):
         if ai.gate is Gate.UNSURE:
             self.output.append_line(router.UNSURE_MESSAGE, OutputKind.SYSTEM)
         self.output.append_line(router.format_choices(ai), OutputKind.SYSTEM)
+
+    # --- target chooser --------------------------------------------------------------------
+
+    def _show_target_choices(self, choices: tuple[Candidate, ...]) -> None:
+        """Clickable lines. Only ids in this chooser's own map can ever be opened from it."""
+        self._chooser_serial += 1
+        self._chooser = {c.id: c for c in choices}
+        self.output.append_line(router.CHOOSE_TARGET_MESSAGE, OutputKind.SYSTEM)
+        for i, candidate in enumerate(choices, 1):
+            href = f"{CHOOSE_SCHEME}:{self._chooser_serial}:{candidate.id}"
+            self.output.append_link(f"  {i}) {candidate.display}", href)
+
+    def _on_link(self, href: str) -> None:
+        scheme, _, rest = href.partition(":")
+        serial, _, cid = rest.partition(":")
+        candidate = self._chooser.get(cid) if serial == str(self._chooser_serial) else None
+        if scheme != CHOOSE_SCHEME or candidate is None:
+            self.output.append_line(
+                "that choice has expired — type the request again", OutputKind.SYSTEM
+            )
+            return
+        self._carry_out(router.candidate_decision(candidate), "")
+        self.input.setFocus()
+
+    def _expire_chooser(self) -> None:
+        self._chooser = {}
 
     def _on_ai_failed(self, message: str) -> None:
         # route_ai maps Jev failures itself; this is an unexpected bug (already logged).

@@ -161,6 +161,41 @@ class ApplicationsConfig(_Section):
         return {" ".join(k.lower().split()): cmd for k, cmd in v.items()}
 
 
+class CandidatesConfig(_Section):
+    """Where `open the README` / `open the PDF I downloaded yesterday` look (candidates.py)."""
+
+    # Newest items here are offered for open_file/open_directory; the folders themselves too.
+    recent_dirs: list[str] = Field(
+        default_factory=lambda: ["~/Downloads", "~/Documents", "~/Desktop"]
+    )
+    recent_limit: int = Field(default=15, ge=1, le=50)  # newest entries per recent dir
+    cwd_depth: int = Field(default=1, ge=1, le=2)  # 2 = also one level of subfolders
+    max_candidates: int = Field(default=100, ge=5, le=120)  # Jev Choice allows up to 255
+    scan_time_s: float = Field(default=0.3, gt=0, le=5)  # stop scanning and use what was found
+    # Named folders, e.g. projects: ~/code. Missing ones are skipped.
+    bookmarks: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("recent_dirs")
+    @classmethod
+    def _dirs_absolute(cls, v: list[str]) -> list[str]:
+        for path in v:
+            if not (path.startswith("/") or path == "~" or path.startswith("~/")):
+                raise ValueError(f"recent dir {path!r} must be absolute or start with ~/")
+        return v
+
+    @field_validator("bookmarks")
+    @classmethod
+    def _bookmarks_valid(cls, v: dict[str, str]) -> dict[str, str]:
+        out = {}
+        for name, path in v.items():
+            if not name.strip():
+                raise ValueError("bookmark names must not be empty")
+            if not (path.startswith("/") or path == "~" or path.startswith("~/")):
+                raise ValueError(f"bookmark {name!r} must be absolute or start with ~/")
+            out[" ".join(name.lower().split())] = path
+        return out
+
+
 class SecurityConfig(_Section):
     # Hard blocks are built into security.py; these lists can only add to them, never remove.
     extra_blocked_patterns: list[str] = Field(default_factory=list)  # regexes on the raw text
@@ -248,6 +283,7 @@ class OllamaConfig(_Section):
 class PrivacyConfig(_Section):
     allow_cloud: bool = True
     share_paths: bool = False  # send full paths to AI services (default: folder names only)
+    share_filenames: bool = True  # send file/folder names of open-candidates to Jev
 
 
 class LoggingConfig(_Section):
@@ -274,6 +310,7 @@ class AppConfig(_Section):
     browser: BrowserConfig = Field(default_factory=BrowserConfig)
     search: SearchConfig = Field(default_factory=SearchConfig)
     applications: ApplicationsConfig = Field(default_factory=ApplicationsConfig)
+    candidates: CandidatesConfig = Field(default_factory=CandidatesConfig)
     security: SecurityConfig = Field(default_factory=SecurityConfig)
     jev: JevConfig = Field(default_factory=JevConfig)
     generator: GeneratorConfig = Field(default_factory=GeneratorConfig)

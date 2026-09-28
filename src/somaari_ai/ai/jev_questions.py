@@ -128,6 +128,46 @@ DESTRUCTIVE_CRITERIA = {
 }
 
 
+# --- target resolution (Stage 7) ---------------------------------------------------------------
+# A second request, only for a confident open_* intent: Python lists real candidates in the state
+# under opaque ids and Jev picks one (docs: cookbooks/semantic_find, cookbooks/skill_suggestion).
+
+TARGET_QUESTION_ID = "target"
+TARGET_EXISTS_QUESTION_ID = "target_exists"
+NONE_OPTION = "none"
+# The exists Noul must reach this too before anything opens (Choice probabilities always sum
+# to 1, so some candidate wins even when none fits).
+TARGET_EXISTS_THRESHOLD = 0.5
+MAX_TARGET_OPTIONS = 120  # well under the Choice limit of 255 options
+
+TARGET_INSTRUCTIONS = "Which entry of `candidates` is the thing `request` asks to open?"
+NONE_DESCRIPTION = "None of the entries in `candidates` is what `request` refers to."
+TARGET_EXISTS_INSTRUCTIONS = (
+    "Is the thing `request` asks to open one of the entries in `candidates`?"
+)
+TARGET_EXISTS_CRITERIA = {
+    "true": "One entry of `candidates` matches what `request` describes.",
+    "false": "No entry of `candidates` matches what `request` describes.",
+}
+
+
+def build_target_questions(ids: list[str]) -> dict[str, Any]:
+    """Choice over candidate ids (+ none) and an exists Noul. Labels are in the state."""
+    from typesafe_sdk import Choice, Noul, NoulCriteria
+
+    if not ids or len(ids) > MAX_TARGET_OPTIONS or NONE_OPTION in ids:
+        raise ValueError("candidate ids must be 1..MAX_TARGET_OPTIONS and not 'none'")
+    criteria: dict[str, Any] = dict.fromkeys(ids)
+    criteria[NONE_OPTION] = NONE_DESCRIPTION
+    return {
+        TARGET_QUESTION_ID: Choice(instructions=TARGET_INSTRUCTIONS, criteria=criteria),
+        TARGET_EXISTS_QUESTION_ID: Noul(
+            instructions=TARGET_EXISTS_INSTRUCTIONS,
+            criteria=NoulCriteria(**TARGET_EXISTS_CRITERIA),
+        ),
+    }
+
+
 def build_questions() -> dict[str, Any]:
     """The fan-out request's questions as SDK objects. Imports the SDK (lazily: ~240 ms)."""
     from typesafe_sdk import Choice, Noul, NoulCriteria
@@ -143,7 +183,16 @@ def build_questions() -> dict[str, Any]:
 
 def _version() -> str:
     text = json.dumps(
-        [INTENT_INSTRUCTIONS, INTENT_OPTIONS, DESTRUCTIVE_INSTRUCTIONS, DESTRUCTIVE_CRITERIA],
+        [
+            INTENT_INSTRUCTIONS,
+            INTENT_OPTIONS,
+            DESTRUCTIVE_INSTRUCTIONS,
+            DESTRUCTIVE_CRITERIA,
+            TARGET_INSTRUCTIONS,
+            NONE_DESCRIPTION,
+            TARGET_EXISTS_INSTRUCTIONS,
+            TARGET_EXISTS_CRITERIA,
+        ],
         sort_keys=True,
     )
     return hashlib.sha256(text.encode()).hexdigest()[:12]

@@ -44,6 +44,14 @@ applications:
     text editor: mousepad
     terminal: xfce4-terminal
 
+candidates:                 # what `open the README` / `open the PDF I downloaded yesterday` can pick
+  recent_dirs: [~/Downloads, ~/Documents, ~/Desktop]   # newest items offered (and the folders)
+  recent_limit: 15          # newest entries per recent dir
+  cwd_depth: 1              # 2 = also look one level into subfolders of the current folder
+  max_candidates: 100       # at most 120
+  scan_time_s: 0.3          # scanning stops after this and uses what it found
+  bookmarks: {}             # named folders, e.g.  projects: ~/code
+
 security:
   # Every shell command (typed or AI) goes through security.validate(). Verdicts: allow / confirm / block.
   # Hard blocks (rm -r on / ~ /etc…, mkfs, writes to disks or /boot/firmware, fork bombs,
@@ -241,6 +249,7 @@ ollama:
 privacy:
   allow_cloud: true         # false = no Claude/OpenRouter/Jev calls
   share_paths: false        # true = send full paths (not just folder names) to AI services
+  share_filenames: true     # false = `open …` candidates go to Jev without their names (weaker)
 
 logging:
   enabled: true

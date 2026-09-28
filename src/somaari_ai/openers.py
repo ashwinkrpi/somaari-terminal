@@ -238,6 +238,21 @@ class AppRegistry:
         """Config alias names whose command is installed, sorted (no .desktop scan)."""
         return sorted(name for name in self._aliases if self.find_alias(name))
 
+    def list_apps(self) -> list[AppEntry]:
+        """Every app `find()` can launch: installed aliases, then .desktop entries, by name.
+
+        Call off the GUI thread (builds the .desktop index on first use).
+        """
+        apps = [app for name in sorted(self._aliases) if (app := self.find_alias(name))]
+        exact, _ = self.warm()
+        seen: set[Path] = set()
+        desktop = []
+        for app in exact.values():
+            if app.desktop_file and app.desktop_file not in seen:
+                seen.add(app.desktop_file)
+                desktop.append(app)
+        return apps + sorted(desktop, key=lambda a: a.name.lower())
+
     def find(self, name: str) -> AppEntry | None:
         """Alias first, then an installed .desktop entry by Name= or file id (case-insensitive)."""
         key = " ".join(name.lower().split())

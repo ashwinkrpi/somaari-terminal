@@ -143,6 +143,51 @@ Decisions:
   Called from `app.run()` and the smoke script, never from config or tests. — Other `.env` entries
   must not reach child processes.
 
+## Target resolution (Stage 7)
+
+Docs read (2026-09-28): [Line-by-line search](https://docs.typesafe.ai/cookbooks/semantic_find)
+— tag items with ids in the state, ask a Choice over the ids with `None` descriptions (≤255
+options), and in the same request a Noul on whether any item answers, because Choice
+probabilities always sum to 1 and some item ranks first even when none fits;
+[Skill suggestion](https://docs.typesafe.ai/cookbooks/skill_suggestion) — the Choice decides
+*which*, an absolute Noul decides *whether*; a second request is warranted when the first answer
+determines what evidence to fetch.
+
+- 2026-09-28 — Two requests for `open …`: the intent request (Stage 6) decides which kind of
+  candidates to gather, then a target request picks one. Only for a confident open_* intent
+  (+~300 ms). — The candidate list depends on the intent, and sending file names with every
+  request would be both noise (jaggedness: irrelevant state) and a privacy cost.
+- 2026-09-28 — Candidates go in the state as `{"c01": label, …}`; the Choice options are the ids
+  (descriptions `None`) plus `none`; `target_exists` Noul alongside. Ids are opaque and assigned
+  per request. `JevClient.resolve_target` rejects any choice or probability key it didn't offer.
+  The opened path always comes from our `Candidate`, never from Jev's text.
+- 2026-09-28 — Open only when choice ≠ `none`, confidence ≥ act threshold and exists ≥
+  `TARGET_EXISTS_THRESHOLD` (0.5, in `jev_questions.py`); else a chooser with the top ≤5 by
+  probability. First live run: 7/7 on a fixture home; the no-match request ("banana recipe")
+  scored exists 0.22 → chooser.
+- 2026-09-28 — Gathering bounds: cwd depth `candidates.cwd_depth` (1, max 2); `recent_limit` (15)
+  newest files per recent dir; `max_candidates` (100, ≤120 < 255); ⅔ of the cap for cwd so recent
+  dirs aren't starved; `scan_time_s` (0.3) checked per entry — on expiry we use what was found.
+  `os.scandir` + DirEntry stat; symlinks listed only if their target is inside home (or inside
+  cwd when cwd is outside home), symlinked dirs never entered. Dot-entries only when the request
+  says "hidden" or names a `.file`. Dedupe by path (a symlink and its target are separate
+  entries). Measured on the Pi: 2–5 ms for files, ~50 ms for apps (first .desktop scan).
+- 2026-09-28 — Type words (pdf, photo/screenshot, video, music, document, spreadsheet, text/
+  markdown, python/script) filter open_file candidates by extension, falling back to unfiltered
+  when nothing matches. Relative ages ("yesterday", "3 days ago", "last week", "in July") and
+  sizes are computed in code — the jaggedness page: dates and numbers belong in code.
+- 2026-09-28 — Privacy: labels carry name, type, size, age and a *relative* location ("in
+  Downloads", "in current folder/docs", `bookmark "projects"`). `privacy.share_filenames: false`
+  drops names (bookmark names stay — they are config words); `share_paths: true` switches to full
+  paths. The decision log records only the chosen id and its kind, never labels or paths.
+- 2026-09-28 — Chooser = underlined anchors in the output (`QTextCharFormat.setAnchorHref`,
+  `anchorAt` on release; hand cursor via viewport mouse tracking, no timers). Hrefs are
+  `choose:<serial>:<id>`; the window resolves them only against the current chooser's own
+  id→Candidate map, which any new submission (or Ctrl+L) expires. A forged href, stale serial or
+  path-looking id prints "that choice has expired" and opens nothing.
+- 2026-09-28 — `candidates.bookmarks` default `{}` (name → `~/…` or absolute; names lowercased);
+  bookmarks are listed before home's top-level folders so they keep their bookmark label.
+
 ## Redaction and logging
 
 - 2026-09-27 — `-p<pass>` is only masked in mysql/mariadb commands and `sshpass -p`. — Elsewhere `-p`
@@ -354,9 +399,12 @@ Decisions:
 - Persistent history (history.py), Tab completion, real settings dialog content, live Jev status —
   later stages; Stage 2 only reserves the hooks.
 - history, conversation context — Stage 9.
-- Detector: XDG user-dir bookmarks (`xdg-user-dir DOWNLOAD`), fuzzy app/file names — Stage 7.
-- Jev (from Stage 6): executing shell_request/ask_ai (Stage 8) and open_file/open_directory/
-  open_application via closed candidate lists (Stage 7); wiring the destructive-risk Noul into
+- Detector: XDG user-dir names (`xdg-user-dir DOWNLOAD`, localized folder names), fuzzy
+  deterministic matching before asking Jev (e.g. a single case-insensitive name hit).
+- Targets (from Stage 7): "open the main one" / "the file I just listed" need recent-turn context
+  (Stage 9); number keys for the chooser (Stage 10); a second rerank pass (skill-suggestion
+  pattern) if large candidate sets prove noisy; candidates for URLs/bookmarked sites.
+- Jev (from Stage 6): executing shell_request/ask_ai (Stage 8); wiring the destructive-risk Noul into
   `ai_risk_hint` (Stage 8); clickable/number-key chooser instead of the text line (Stage 10);
   per-intent act thresholds, pinning `jev-1.13.0`, calibration from jev-decisions.jsonl (Stage 13).
 - Executor: typing into a running command (stdin forwarding), resize/SIGWINCH while running,

@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from jev_fakes import TEST_KEY, FakeClassifier, decision
+from jev_fakes import TEST_KEY, FakeClassifier, decision, target
 
 from somaari_ai import router
 from somaari_ai.ai import decision_log
@@ -250,3 +250,126 @@ def test_decision_log_stays_out_of_app_log(tmp_path):
     decision_log.setup_decision_log(AppConfig(), tmp_path)
     router.route_ai("hello", {}, FakeClassifier(decision()), AppConfig())
     assert "questions_version" not in (tmp_path / LOG_FILENAME).read_text()
+
+
+# --- target resolution (Stage 7) ---------------------------------------------------------------
+
+
+@pytest.fixture
+def project(isolated_home):
+    p = isolated_home / "proj"
+    p.mkdir()
+    (p / "README.md").write_text("hi")
+    (p / "main.py").write_text("print()")
+    return p
+
+
+def gatherer_for(cwd, apps=None, cfg=None):
+    apps = apps or AppRegistry({}, data_dirs=[], which=lambda n: None)
+    return router.make_gatherer(cwd, {"HOME": str(cwd.parent)}, cfg or AppConfig(), apps)
+
+
+def test_open_file_resolves_to_candidate_path(project):
+    client = FakeClassifier(decision("open_file", 0.95), target("c02"))
+    state = {"request": "open the README", "current_folder": "proj"}
+    out = router.route_ai("open the README", state, client, AppConfig(), gatherer_for(project))
+    assert out.decision.intent is Intent.FILE
+    assert out.decision.target == str(project / "README.md")
+    assert out.decision.source == "jev"
+    assert out.target.choice == "c02" and out.choices == ()
+    assert out.target_label.startswith("README.md — ")
+    sent = client.target_states[0]
+    assert sent["request"] == "open the README" and sent["current_folder"] == "proj"
+    assert set(sent["candidates"]) == {"c01", "c02"}
+    assert str(project) not in json.dumps(sent)
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        target("none", 0.9, exists=0.1),  # "none of these" wins
+        target("c02", 0.4, exists=0.9, p=0.6),  # not confident
+        target("c02", 0.95, exists=0.2),  # picks one but says nothing fits
+    ],
+)
+def test_unsure_target_gives_choices(project, spec):
+    client = FakeClassifier(decision("open_file", 0.95), spec)
+    out = router.route_ai("open the thing", {}, client, AppConfig(), gatherer_for(project))
+    assert out.decision is None
+    assert 1 <= len(out.choices) <= router.MAX_CHOICES
+    assert all(c.id != "none" for c in out.choices)
+    if spec["choice"] != "none":
+        assert out.choices[0].id == spec["choice"]  # ranked by Jev's probabilities
+
+
+def test_at_most_five_choices(isolated_home):
+    many = isolated_home / "many"
+    many.mkdir()
+    for i in range(9):
+        (many / f"f{i}.txt").write_text("x")
+    client = FakeClassifier(decision("open_file", 0.95), target("none", 0.9, exists=0.1))
+    out = router.route_ai("open it", {}, client, AppConfig(), gatherer_for(many))
+    assert len(out.choices) == 5
+
+
+def test_no_candidates_no_second_call(isolated_home):
+    empty = isolated_home / "empty"
+    empty.mkdir()
+    cfg = AppConfig.model_validate({"candidates": {"recent_dirs": []}})
+    client = FakeClassifier(decision("open_file", 0.95), target("c01"))
+    out = router.route_ai("open the README", {}, client, cfg, gatherer_for(empty, cfg=cfg))
+    assert out.note == router.NO_CANDIDATES_MESSAGE
+    assert out.decision is None and client.target_states == []
+
+
+def test_open_application_uses_registry_name(project):
+    apps = AppRegistry({"vs code": "code"}, data_dirs=[], which=lambda n: f"/usr/bin/{n}")
+    client = FakeClassifier(decision("open_application", 0.95), target("c01"))
+    out = router.route_ai("open vs code", {}, client, AppConfig(), gatherer_for(project, apps))
+    assert out.decision.intent is Intent.APPLICATION
+    assert out.decision.application == "vs code"
+
+
+def test_open_directory(project):
+    (project / "docs").mkdir()
+    client = FakeClassifier(decision("open_directory", 0.95), target("c01"))
+    out = router.route_ai("open the docs folder", {}, client, AppConfig(), gatherer_for(project))
+    assert out.decision.intent is Intent.DIRECTORY
+    assert out.decision.target == str(project / "docs")
+
+
+def test_unknown_target_id_never_opens(project):
+    client = FakeClassifier(decision("open_file", 0.95), target("c99"))
+    out = router.route_ai("open x", {}, client, AppConfig(), gatherer_for(project))
+    assert out.kind is OutcomeKind.ERROR and out.decision is None and out.choices == ()
+
+
+def test_target_request_offline(project):
+    client = FakeClassifier(decision("open_file", 0.95), JevOffline("down"))
+    out = router.route_ai("open x", {}, client, AppConfig(), gatherer_for(project))
+    assert out.kind is OutcomeKind.UNAVAILABLE
+
+
+def test_unconfident_intent_skips_targets(project):
+    client = FakeClassifier(decision("open_file", 0.6), target("c01"))
+    out = router.route_ai("open x", {}, client, AppConfig(), gatherer_for(project))
+    assert out.ai.gate is Gate.CHOOSE and client.target_states == []
+
+
+def test_target_logged_without_labels(project, tmp_path):
+    path = decision_log.setup_decision_log(AppConfig(), tmp_path)
+    client = FakeClassifier(decision("open_file", 0.95), target("c02"))
+    router.route_ai("open the README", {}, client, AppConfig(), gatherer_for(project))
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [line["kind"] for line in lines] == ["intent", "target"]
+    t = lines[1]
+    assert t["answer"] == "c02" and t["answer_kind"] == "file" and t["opened"] is True
+    assert t["n_candidates"] == 2 and t["exists"] == 0.95
+    assert "README.md" not in json.dumps(t["answer"]) and str(project) not in path.read_text()
+
+
+def test_full_route_uses_session_cwd(project, apps):
+    session = Session.create(cwd=project, base_env={"HOME": str(project.parent)})
+    client = FakeClassifier(decision("open_file", 0.95), target("c02"))
+    out = router.route("open the README", session, AppConfig(), apps, client, env=KEY_ENV)
+    assert out.decision.target == str(project / "README.md")

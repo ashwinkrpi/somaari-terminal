@@ -129,3 +129,27 @@ def test_only_config_module_reads_yaml():
         if p.name != "config.py" and "import yaml" in p.read_text()
     ]
     assert offenders == []
+
+
+@pytest.mark.parametrize(
+    "yaml_text, fragment",
+    [
+        ("candidates:\n  cwd_depth: 3\n", "candidates.cwd_depth"),
+        ("candidates:\n  max_candidates: 500\n", "candidates.max_candidates"),
+        ("candidates:\n  recent_dirs: [Downloads]\n", "must be absolute"),
+        ("candidates:\n  bookmarks: {projects: code}\n", "must be absolute"),
+    ],
+)
+def test_candidates_validation(user_config_file, yaml_text, fragment):
+    user_config_file.write_text(yaml_text)
+    with pytest.raises(ConfigError, match=fragment):
+        load_config()
+
+
+def test_candidates_defaults_and_bookmark_names(user_config_file):
+    cfg = load_config()
+    assert cfg.candidates.recent_dirs == ["~/Downloads", "~/Documents", "~/Desktop"]
+    assert cfg.candidates.bookmarks == {}
+    assert cfg.privacy.share_filenames is True and cfg.privacy.share_paths is False
+    user_config_file.write_text("candidates:\n  bookmarks: {'My  Projects': ~/code}\n")
+    assert load_config().candidates.bookmarks == {"my projects": "~/code"}
