@@ -33,7 +33,13 @@ def test_default_yaml_loads_with_required_values():
     assert cfg.ollama.enabled is False
     assert cfg.privacy.allow_cloud is True
     assert cfg.generator.providers == ["openrouter", "anthropic"]  # free tier first
-    assert cfg.generator.models == {"anthropic": None, "openrouter": "openrouter/free"}
+    # Anthropic id confirmed in the Claude API docs in Stage 8 (it was a null placeholder).
+    assert cfg.generator.models == {
+        "anthropic": "claude-haiku-4-5",
+        "openrouter": "openrouter/free",
+    }
+    assert cfg.generator.timeouts["openrouter"] > cfg.generator.timeouts["anthropic"]
+    assert cfg.privacy.output_chars == 2000
     assert cfg.terminal.shell == "/bin/bash"
     assert "htop" in cfg.terminal.handoff_programs
     assert cfg.terminal.handoff_programs_no_args == ["python", "python3", "bash", "zsh"]
@@ -84,6 +90,10 @@ def test_missing_default_falls_back_to_model_defaults(tmp_path):
         ("search:\n  prefixes: ['?', ' ']\n", "must not be empty"),
         ("logging:\n  level: LOUD\n", "logging.level"),
         ("ollama:\n  enabled: maybe\n", "ollama.enabled"),
+        ("generator:\n  models:\n    anthropic: ' '\n", "must not be empty"),
+        ("generator:\n  models:\n    ollama: x\n", "generator.models.ollama"),
+        ("generator:\n  timeouts:\n    openrouter: 0\n", "must be > 0"),
+        ("privacy:\n  output_chars: -1\n", "privacy.output_chars"),
     ],
 )
 def test_validation_errors_name_the_field(user_config_file, yaml_text, fragment):

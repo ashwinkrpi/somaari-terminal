@@ -7,7 +7,8 @@ Jev picks one of our intent options; the router maps it to an Intent and gates o
 (thresholds from ai/jev_questions.py, overridable in config). web_search and help are carried
 out; a confident open_* intent triggers a second request in which Jev picks one of the real
 candidates candidates.py gathered — the path opened is always the candidate's, never Jev's.
-shell_request and ask_ai are displayed and wait for Stage 8.
+A confident shell_request / ask_ai goes to the generator (ai/generator.py, started by the
+caller) — or, when no generator is available, to "No AI generator available." + a chooser.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from enum import StrEnum
 from typing import Any, Protocol
 
 from somaari_ai.ai import decision_log
+from somaari_ai.ai.generator import NO_GENERATOR_MESSAGE, Proposal
 from somaari_ai.ai.jev_client import (
     JevBadResponse,
     JevDecision,
@@ -54,6 +56,16 @@ NO_CANDIDATES_MESSAGE = (
 )
 CHOOSE_TARGET_MESSAGE = "I couldn't tell which one you mean — click one:"
 MAX_CHOICES = 5
+
+# Jev intents that need the generator (an LLM) to be carried out.
+GENERATOR_INTENTS = frozenset({"shell_request", "ask_ai"})
+
+# The no-generator chooser: action id → label (docs/BUILD-PLAN.md Stage 8 item 4).
+NO_GENERATOR_ACTIONS: dict[str, str] = {
+    "search": "search the web for it",
+    "type": "type the command myself",
+    "cancel": "cancel",
+}
 
 # Jev option label → our Intent. Keys must equal jev_questions.JEV_INTENTS (a test checks).
 JEV_TO_INTENT: dict[str, Intent] = {
@@ -101,6 +113,7 @@ class RouteOutcome:
     target_label: str = ""  # the picked candidate's display text
     choices: tuple[Candidate, ...] = ()
     note: str = ""  # shown after the [AI] line (e.g. nothing to choose from)
+    no_generator: bool = False  # a generator intent, but no generator is available
 
 
 class Classifier(Protocol):
@@ -166,10 +179,10 @@ def web_query(text: str, prefixes: Sequence[str]) -> str:
 
 
 def decision_for(ai: AiRoute, text: str, cfg: AppConfig) -> RouteDecision | None:
-    """A RouteDecision for intents that can be carried out now, only when Jev is confident.
+    """A RouteDecision for intents that need nothing more, only when Jev is confident.
 
-    shell_request and open_* stay display-only until Stages 7–8 supply a command or a real
-    target; a Jev decision can never fall back to running the raw text.
+    shell_request / ask_ai need the generator and open_* a real target, so they get none here;
+    a Jev decision can never fall back to running the raw text.
     """
     if ai.gate is not Gate.ACT:
         return None
@@ -177,7 +190,7 @@ def decision_for(ai: AiRoute, text: str, cfg: AppConfig) -> RouteDecision | None
     if ai.intent is Intent.WEB_SEARCH:
         query = web_query(text, cfg.search.prefixes)
         return RouteDecision(intent=Intent.WEB_SEARCH, search_query=query, **common)
-    if ai.intent in (Intent.HELP, Intent.ASK_AI, Intent.UNKNOWN):
+    if ai.intent in (Intent.HELP, Intent.UNKNOWN):
         return RouteDecision(intent=ai.intent, **common)
     return None
 
@@ -198,10 +211,12 @@ def route_ai(
     client: Classifier,
     cfg: AppConfig,
     gatherer: Gatherer | None = None,
+    generator_ok: bool = True,
 ) -> RouteOutcome:
     """Ask Jev and map the answer. Blocks on the network; never raises for Jev failures.
 
-    With a gatherer, a confident open_* intent goes on to target resolution.
+    With a gatherer, a confident open_* intent goes on to target resolution. Without a usable
+    generator (`generator_ok` false) a confident shell_request/ask_ai is not routed there.
     """
     act, ask = thresholds(cfg)
     try:
@@ -228,6 +243,8 @@ def route_ai(
     )
     if gatherer is not None and ai.gate is Gate.ACT and ai.jev_intent in OPEN_INTENTS:
         return resolve_target(text, ai, state, client, cfg, gatherer, act)
+    if not generator_ok and ai.gate is Gate.ACT and ai.jev_intent in GENERATOR_INTENTS:
+        return RouteOutcome(OutcomeKind.AI, ai=ai, note=NO_GENERATOR_MESSAGE, no_generator=True)
     return RouteOutcome(OutcomeKind.AI, ai=ai, decision=decision_for(ai, text, cfg))
 
 
@@ -332,12 +349,30 @@ def format_target(outcome: RouteOutcome) -> str:
     return f"[AI] target: {outcome.target_label} · confidence {outcome.target.confidence:.2f}"
 
 
-def format_choices(ai: AiRoute, limit: int = 3) -> str:
-    """Plain-text chooser: the likeliest options (Stage 10 makes these clickable)."""
-    options = [(label, p) for label, p in ai.alternatives if label != "unknown"][:limit]
+def format_choices(ai: AiRoute, limit: int = 3, generator_ok: bool = True) -> str:
+    """Plain-text chooser: the likeliest options (Stage 10 makes these clickable).
+
+    Without a generator, "run a command" and "ask AI" aren't offered.
+    """
+    skip = {"unknown"} if generator_ok else {"unknown", *GENERATOR_INTENTS}
+    options = [(label, p) for label, p in ai.alternatives if label not in skip][:limit]
     if not options:
         return "Try a shell command, a path, a URL or `search …`."
     parts = [
         f"{i}) {CHOICE_LABELS.get(label, label)} {p:.0%}" for i, (label, p) in enumerate(options, 1)
     ]
     return "Did you mean: " + " · ".join(parts)
+
+
+def format_proposal(p: Proposal) -> str:
+    """`[AI via openrouter · model] proposed: <command> — <explanation>` (or `cannot: …`)."""
+    via = f"[AI via {p.provider} · {p.model}]"
+    if p.cannot:
+        why = p.explanation or "cannot: no command for that"
+        return f"{via} {why if why.lower().startswith('cannot') else 'cannot: ' + why}"
+    return f"{via} proposed: {p.command} — {p.explanation}"
+
+
+def risk_hint(ai: AiRoute) -> bool:
+    """Jev's destructive-risk judgement as security.validate's ai_risk_hint (can only raise)."""
+    return ai.destructive_risk >= DESTRUCTIVE_RISK_THRESHOLD

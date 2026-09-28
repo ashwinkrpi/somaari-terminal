@@ -13,8 +13,9 @@ Read this when working on routing, security, AI or the executor. Update it as th
   `ai/jev_questions.py` (config `router.act/ask_threshold` may override). State (`context.py`):
   `request`, `system.{os,desktop}`, `current_folder` (name only unless `privacy.share_paths`),
   `installed_apps`. Gate: confidence ≥ act → act; ≥ ask → chooser; below → "not sure" + chooser.
-  Stage 6 acts only on web_search (query: detector's prefix extractor, else raw text) and help;
-  other intents are shown as `[AI] intent: … · confidence …`. A Jev answer never becomes a shell
+  Every answer is shown as `[AI] intent: … · confidence …`; at "act", web_search (query:
+  detector's prefix extractor, else raw text) and help run directly, open_* go to target
+  resolution and shell_request/ask_ai to the generator. A Jev answer never becomes a shell
   command by itself. Each decision (redacted input, answer, probabilities, confidence, risk, gate,
   latency) goes to `logs/jev-decisions.jsonl`. No key / disabled / offline / auth / 429 →
   "AI routing unavailable — type a command, path or URL." and status "Jev offline"/"Jev off";
@@ -34,11 +35,33 @@ Read this when working on routing, security, AI or the executor. Update it as th
   current chooser's map, and each new request expires it. Jev can never invent a path.
 - **Keys:** `envfile.load_api_keys()` (app start only) copies just TYPESAFE/ANTHROPIC/OPENROUTER
   keys from the repo `.env` or `~/.config/somaari-ai/.env`; session env strips them from children.
-- **Generator:** OpenRouter `openrouter/free` (primary; random free model per request) → Claude API
-  (fallback on timeout/429/5xx or invalid JSON after one retry), behind `privacy.allow_cloud`. Ollama is optional and off by default (RAM); detected, never started.
-  Turns natural-language shell requests into one proposed command; `ask_ai` answers text only — no execution.
-- **Capability-aware routing:** if no generator is available, `shell_request`/`ask_ai` are not routed;
-  the user gets "No AI generator available" and the chooser.
+- **Generator (Stage 8, `ai/generator.py`):** a confident shell_request / ask_ai goes to the
+  generator on the worker pool. Chain = `generator.providers` (OpenRouter `openrouter/free` →
+  Claude `claude-haiku-4-5`); Ollama is appended only when `ollama.enabled` (probed with
+  `GET /api/version`, cached 60 s, never started or pulled). **Any** provider error (connection,
+  timeout, 429, 5xx, bad key/no credits, other 4xx) moves on to the next provider; an answer that
+  isn't a valid `CommandProposal` (strict Pydantic, one ```json fence tolerated) is retried once on
+  the same provider first. A valid answer — "cannot" included — is final. All invalid →
+  "Router error: invalid proposal received."; all down → "AI generator unavailable — <why each>".
+  Providers: `openrouter_client.py` (httpx2; strict json_schema + `provider.require_parameters`;
+  records the free model the router picked; extra `openrouter_reasoning_tokens`),
+  `anthropic_client.py` (official SDK, imported only on fallback; `output_config` json_schema;
+  `max_retries=0` — the chain is the retry), `ollama_client.py` (httpx2). Cloud providers check
+  `privacy.allow_cloud` + key before building a client and again before every request.
+- **What the generator is told:** `GenContext` = request (capped, redacted), OS name, shell, cwd
+  (folder name unless `privacy.share_paths`). ask_ai: the request, plus — only for "summarise
+  that"-style requests (`refers_to_last_output`) — the ANSI-stripped, redacted tail of the last
+  command's output (≤ `privacy.output_chars`). Never env vars, `.env` or full output.
+- **Proposal flow (GUI):** `[AI via <provider> · <model>] proposed: <cmd> — <explanation>` + an
+  "edit instead (Alt+E)" link → `run_shell(cmd, origin="ai", ai_risk_hint=destructive ≥
+  DESTRUCTIVE_RISK_THRESHOLD)` → allow runs, confirm dialog, block. Alt+E / the link / Cancel put
+  the command into the input; sent from there it is user-typed (user-origin policy). "cannot" and
+  errors run nothing. ask_ai streams `[AI via …]` + text (falls back only before the first chunk)
+  and has no execution path. Stop abandons a proposal (like Jev) and cancels a stream.
+- **Capability-aware routing:** the Jev job also asks `generator.available()`; without a generator
+  a confident shell_request/ask_ai is not routed: "No AI generator available." + a clickable
+  chooser (`act:<serial>:search|type|cancel`), and the low-confidence chooser drops "run a
+  command"/"ask AI".
 - **security.validate(command, origin, ctx, ai_risk_hint=False)** is origin-aware and final
   (pure; the only I/O is `which` for pip-in-venv). Verdict = max over findings, allow < confirm < block:
   - hard-block list (both origins, never runs, not even with confirmation): recursive rm/chmod/chown
@@ -67,11 +90,13 @@ Read this when working on routing, security, AI or the executor. Update it as th
   exit via pidfd, stop via a self-pipe, so nothing polls. Core modules (session, builtins, ansi,
   executor) import no Qt.
 - **Layout:** src/somaari_ai/ (core, router, context), src/somaari_ai/ai/ (jev_questions, jev_client,
-  decision_log; later generator, OpenRouter, Anthropic, Ollama),
+  decision_log, generator, openrouter_client, anthropic_client, ollama_client), prompts/ (LLM
+  prompts: command_generator.txt, answer.txt),
   src/somaari_ai/gui/. GUI imports core, never the reverse.
 - **Paths:** user config `~/.config/somaari-ai/config.yaml`; data/logs/history `~/.local/share/somaari-ai/`.
   Repo on the dev Pi: `~/code/ai-projects/somaari-ai` — app code and scripts must never depend on this location.
 - **Stack:** Python 3.11+, PySide6 6.8.x (pinned — glibc 2.36 on this Pi), pydantic v2, PyYAML,
   python-dotenv, platformdirs, tree-sitter + tree-sitter-bash (security parser, lazy), TypeSafe SDK,
-  httpx (OpenRouter/Ollama), anthropic SDK (fallback, lazy),
+  httpx2 (OpenRouter/Ollama; already used by the TypeSafe and anthropic SDKs), anthropic SDK 1.x
+  (fallback, lazy),
   ruff, pytest, pytest-qt. No database. X11 session.

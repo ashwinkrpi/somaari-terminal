@@ -106,6 +106,7 @@ _MODS = (
 )
 CTRL = Qt.KeyboardModifier.ControlModifier
 CTRL_SHIFT = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+ALT = Qt.KeyboardModifier.AltModifier
 
 
 def key_mods(event: QKeyEvent) -> Qt.KeyboardModifier:
@@ -320,6 +321,7 @@ class CommandInput(QLineEdit):
     copy_requested = Signal()
     eof_requested = Signal()
     tab_pressed = Signal()
+    edit_requested = Signal()  # Alt+E: put the last AI proposal into the input
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -394,5 +396,7 @@ class CommandInput(QLineEdit):
             self.copy_requested.emit()
         elif mods == CTRL_SHIFT and key == Qt.Key.Key_V:
             self.paste_single_line()
+        elif mods == ALT and key == Qt.Key.Key_E:
+            self.edit_requested.emit()
         else:
             super().keyPressEvent(event)

@@ -22,6 +22,14 @@ Running log of non-obvious design choices. Format: date — decision — reason.
   grammar; the cost is our own quote-removal code (`_Analysis.value`), which treats any node type it
   doesn't know as "computed at run time" (fails safe). Imported lazily; `security.warm()` runs on
   the worker pool at window start.
+- 2026-09-28 — `anthropic>=1.8,<2` (official SDK) for the Claude fallback. 1.x is built on httpx2 (already
+  installed); new transitive deps: jiter (Rust, aarch64 wheel, 0.8 MB), docstring-parser, sniffio.
+  Installed size 18 MB; `import anthropic` takes ~1.0 s on the Pi, so it is imported only inside
+  `AnthropicClient._sdk()` — i.e. only when a request actually falls back to Claude.
+- 2026-09-28 — OpenRouter and Ollama use **httpx2** directly (declared `httpx2>=2.13,<3`), not `httpx`
+  as the Stage 8 prompt said. — httpx2 (Pydantic's maintained httpx fork, same API) is already
+  pulled in by typesafe-sdk and anthropic 1.x; adding httpx would mean a second HTTP stack. No
+  openai SDK: the OpenAI-compatible endpoint needs one POST and a small SSE parser.
 
 ## Config
 
@@ -41,6 +49,11 @@ Running log of non-obvious design choices. Format: date — decision — reason.
   may log prompts), so Stage 8 must validate output strictly and fall back on bad answers, not only
   on network errors. `privacy.allow_cloud: false` still disables both.
 - 2026-09-27 — The Anthropic model id stays `null` until verified in Stage 8. — Don't guess ids.
+- 2026-09-28 — (Stage 8) Anthropic model = `claude-haiku-4-5` (Claude API models overview; snapshot
+  `claude-haiku-4-5-20251001`). `generator.timeout_s` → per-provider `generator.timeouts`
+  (openrouter 45 s — some free models reason first; anthropic 20 s); new `answer_max_tokens`
+  (1024), `openrouter_reasoning_tokens` (1024), `max_request_chars` (4000),
+  `privacy.output_chars` (2000). No user config existed, so nothing breaks.
 - 2026-09-27 — No Jev thresholds in config. — CLAUDE.md: they live only in `ai/jev_questions.py`.
 - 2026-09-28 — (Amends the line above.) The threshold *numbers* still live only in
   `ai/jev_questions.py`; config gains `router.act_threshold` / `router.ask_threshold`, default `null`
@@ -187,6 +200,75 @@ determines what evidence to fetch.
   path-looking id prints "that choice has expired" and opens nothing.
 - 2026-09-28 — `candidates.bookmarks` default `{}` (name → `~/…` or absolute; names lowercased);
   bookmarks are listed before home's top-level folders so they keep their bookmark label.
+
+## Generator (Stage 8)
+
+Docs read 2026-09-28. OpenRouter ([llms.txt](https://openrouter.ai/docs/llms.txt)):
+[Free Models Router](https://openrouter.ai/docs/guides/routing/routers/free-router.md) filters
+free models by what the request needs (tools, images, structured outputs) then picks one at random;
+the response `model` names it. [Structured outputs](https://openrouter.ai/docs/guides/features/structured-outputs.md):
+`response_format {type: json_schema, json_schema {name, strict, schema}}`, support varies by
+provider, `provider.require_parameters: true` routes only to endpoints that support every
+parameter. [Limits](https://openrouter.ai/docs/api_reference/limits.md): free models 20 req/min,
+50/day (1000/day after $10 of credits), 429 `{error: {code, message, metadata}}`.
+[Errors](https://openrouter.ai/docs/api_reference/errors-and-debugging.md): 400/401/402/403/408/
+429/502/503, and errors inside a 200 once a stream has started.
+[Streaming](https://openrouter.ai/docs/api_reference/streaming.md): SSE, `:` comment keep-alives,
+`data: [DONE]`, closing the connection cancels. [Reasoning tokens](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens.md)
+count against `max_tokens`; a model that runs out returns `finish_reason: length` and no content.
+Claude ([structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)):
+`output_config.format` json_schema, Haiku 4.5 supported, `additionalProperties: false` required.
+Python SDK 1.x: `Anthropic(api_key, timeout, max_retries, http_client)`, no `temperature` in 1.x
+signatures; `APITimeoutError ⊂ APIConnectionError`, `APIStatusError` subclasses per status.
+Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api/version`,
+`/api/chat` with `format` = JSON schema and `options.num_predict`, NDJSON stream.
+
+- 2026-09-28 — Fallback on **any** provider error, not only the listed ones (timeout, 429, 5xx,
+  invalid JSON). — Decided with the user: a bad OpenRouter key, 402 (no credits) or a 400 from one
+  free model must not block Claude; nothing runs either way. Only a valid answer is final.
+- 2026-09-28 — "cannot" = an empty command or an explanation starting with "cannot". It is a valid
+  answer, so final (no fallback) and nothing runs.
+- 2026-09-28 — Strict parsing: the whole reply must be one JSON object with exactly `command` and
+  `explanation` (extra fields rejected, ≤1000/≤500 chars). One surrounding ``` / ```json fence is
+  tolerated — several free models add it even in JSON mode; prose around the JSON is not.
+- 2026-09-28 — One retry per provider, only after an invalid answer (or a length cut-off / Claude
+  refusal). Network/429/5xx move on at once. SDK retries are off (`max_retries=0`). — The chain is
+  the retry, and a waiting prompt beats a slow one.
+- 2026-09-28 — Error text: any invalid answer in the chain → "Router error: invalid proposal
+  received." (Part E); otherwise "AI generator unavailable — openrouter: rate limited · anthropic:
+  key rejected or no credits". An Anthropic 400 that says "credit balance" counts as an account
+  problem (auth), because the first live run hit exactly that.
+- 2026-09-28 — OpenRouter requests send `provider.require_parameters: true` with the json_schema.
+  The free router already filters on structured outputs; this also keeps its fallback providers to
+  ones that honour the schema. Three live smoke runs: every answer OpenRouter returned was valid
+  JSON on the first try (no retries needed); the failures were the free tier's 429s (20 req/min)
+  and one 400 from a free model — both fell through to the next provider as intended.
+- 2026-09-28 — OpenRouter max_tokens = `generator.max_tokens` + `openrouter_reasoning_tokens`. No
+  `reasoning` parameter: with `require_parameters` it would restrict the router to reasoning models.
+- 2026-09-28 — Context sent: `GenContext` (request capped + redacted, OS, shell name, cwd per
+  `share_paths`). No candidate names: Stage 7 candidates are gathered only for open_*, and listing
+  files for every shell request would be a privacy cost. The prompt tells the model the command
+  runs in `current_folder` and to call it `.` — the first live run produced `find ashwin …` from
+  the folder *name* (it was confirm-gated).
+- 2026-09-28 — "summarise that" is detected in code (`refers_to_last_output`: verb + that/this/it/
+  the output/above, ≤12 words, no `: text` of its own). The window keeps the ANSI-stripped tail of
+  the last command's output (`OutputTail`, ≤ `privacy.output_chars`, 0 disables), redacted again
+  when sent. — Part of Stage 9's "summaries only" rule arrives early; the full output never leaves.
+- 2026-09-28 — Jev stays gated by `privacy.allow_cloud` (unchanged). Consequence: with cloud off,
+  AI routing is off, so even an enabled Ollama is only reachable once Jev can run. Revisit if a
+  local-only mode is wanted.
+- 2026-09-28 — Generation runs in its own worker after the Jev job (state "Thinking…"), so the
+  `[AI] intent` line shows first. Stop abandons a proposal the way it abandons a Jev lookup (its
+  answer is dropped); a streaming answer also sees the cancel event and closes the connection.
+- 2026-09-28 — Allowed proposals run immediately (Part E "runs it without a dialog"). Editing is
+  Alt+E (decided with the user; Ctrl+E is readline's end-of-line) or the "edit instead" link, and
+  Cancel in the confirm dialog also puts the command in the input. Once sent from the input it is
+  **user-typed** and gets the user-origin policy — the user has read and sent it.
+- 2026-09-28 — ask_ai answers fall back only before their first chunk; a later error ends the
+  answer with "answer cut short (<kind>)" instead of starting over with another model. Leading
+  blank lines are dropped.
+- 2026-09-28 — `generator.available()` runs inside the Jev worker job (it may probe local Ollama),
+  never on the GUI thread; cloud availability is config + key only, no pings.
 
 ## Redaction and logging
 
@@ -404,8 +486,7 @@ determines what evidence to fetch.
 - Targets (from Stage 7): "open the main one" / "the file I just listed" need recent-turn context
   (Stage 9); number keys for the chooser (Stage 10); a second rerank pass (skill-suggestion
   pattern) if large candidate sets prove noisy; candidates for URLs/bookmarked sites.
-- Jev (from Stage 6): executing shell_request/ask_ai (Stage 8); wiring the destructive-risk Noul into
-  `ai_risk_hint` (Stage 8); clickable/number-key chooser instead of the text line (Stage 10);
+- Jev (from Stage 6): clickable/number-key chooser instead of the text line (Stage 10);
   per-intent act thresholds, pinning `jev-1.13.0`, calibration from jev-decisions.jsonl (Stage 13).
 - Executor: typing into a running command (stdin forwarding), resize/SIGWINCH while running,
   managing background jobs, `cd` inside compound commands persisting, `history -c`. Stage 3 hands
@@ -413,7 +494,9 @@ determines what evidence to fetch.
 - Security (from Stage 5): symlink-aware targets (realpath is I/O; `/bin` → `/usr/bin` is not
   followed), shell alias expansion (aliases from ~/.bashrc don't apply to `bash -c` anyway), `sudo -s`/
   `-i` interactive shells are only "privileged" (what you type in them is not checked), pkill/killall
-  signal rules, homoglyph detection beyond invisible characters, wiring Jev's destructive-risk answer
-  into `ai_risk_hint` and AI-origin execution (Stage 8).
-- `prompts/command_generator.txt` — Stage 8 (directory created, empty).
+  signal rules, homoglyph detection beyond invisible characters.
+- Generator (from Stage 8): generator/Ollama status in the status bar (Stage 10); an
+  `openrouter.data_collection: deny` privacy option (free providers may log prompts; denying may
+  leave no free model — needs a live check); recent turns in the generator context (Stage 9);
+  a per-request "explain this proposal" action; pinning a Claude snapshot id.
 - `install.sh`, `run.sh`, `.desktop` — Stage 11.
