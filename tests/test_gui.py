@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import threading
 import time
 from pathlib import Path
 
 import pytest
-from jev_fakes import TEST_KEY, FakeClassifier, decision
+from jev_fakes import TEST_KEY, FakeClassifier, decision, target
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QFontMetrics, QGuiApplication
 
@@ -695,3 +696,105 @@ def test_gui_thread_not_blocked_by_jev(qtbot, window, jev):
     release.set()
     qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=3000)
     timer.stop()
+
+
+# --- target resolution and the chooser (Stage 7) -----------------------------------------------
+
+
+@pytest.fixture
+def files(isolated_home):
+    (isolated_home / "README.md").write_text("hi")
+    (isolated_home / "notes.txt").write_text("x")
+    return isolated_home
+
+
+def link_lines(win):
+    doc = win.output.document()
+    block, found = doc.begin(), []
+    while block.isValid():
+        if block.text().startswith("  ") and block.text().strip()[:2] in ("1)", "2)", "3)"):
+            found.append(block)
+        block = block.next()
+    return found
+
+
+def click_block(qtbot, win, block):
+    from PySide6.QtGui import QTextCursor
+
+    cursor = QTextCursor(block)
+    cursor.setPosition(block.position() + 4)
+    point = win.output.cursorRect(cursor).center()
+    qtbot.mouseClick(win.output.viewport(), Qt.MouseButton.LeftButton, pos=point)
+
+
+def test_open_the_readme(qtbot, window, jev, files, launches, fake_installed):
+    # Candidates sort case-insensitively: notes.txt = c01, README.md = c02.
+    jev.result = decision("open_file", 0.95)
+    jev.target = target("c02")
+    text = route(qtbot, window, "open the README")
+    assert launches == [(["/usr/bin/xdg-open", str(files / "README.md")], files)]
+    assert "[AI] target: README.md — ~ · just now · confidence 0.97" in text
+    assert "README.md" not in json.dumps(jev.states)  # the intent request never lists files
+
+
+def test_chooser_click_opens_that_candidate(qtbot, window, jev, files, launches, fake_installed):
+    jev.result = decision("open_file", 0.95)
+    jev.target = target("none", 0.9, exists=0.1)
+    text = route(qtbot, window, "open the banana file")
+    assert "I couldn't tell which one you mean — click one:" in text
+    lines = link_lines(window)
+    assert len(lines) == 2 and launches == []
+    click_block(qtbot, window, lines[0])
+    opened = launches[-1][0][-1]
+    assert opened in (str(files / "README.md"), str(files / "notes.txt"))
+    assert lines[0].text().strip().split(") ", 1)[1].startswith(Path(opened).name)
+
+
+def test_forged_or_stale_links_open_nothing(qtbot, window, jev, files, launches, fake_installed):
+    jev.result = decision("open_file", 0.95)
+    jev.target = target("none", 0.9, exists=0.1)
+    route(qtbot, window, "open the banana file")
+    serial = window._chooser_serial
+    for href in (
+        f"choose:{serial}:c99",  # id never offered
+        f"choose:{serial}:{files / 'README.md'}",  # a real path instead of an id
+        f"choose:{serial + 1}:c01",  # wrong chooser
+        "file:///etc/passwd",
+        f"open:{serial}:c01",
+    ):
+        window.output.link_activated.emit(href)
+        assert launches == []
+        assert last_line(window).startswith("that choice has expired")
+    # A new request makes the old chooser stale.
+    run_command(qtbot, window, "echo next")
+    window.output.link_activated.emit(f"choose:{serial}:c01")
+    assert launches == []
+
+
+def test_file_created_after_gathering_is_never_offered(
+    qtbot, window, jev, files, launches, fake_installed
+):
+    jev.result = decision("open_file", 0.95)
+    jev.target = target("none", 0.9, exists=0.1)
+    route(qtbot, window, "open the banana file")
+    (files / "banana.txt").write_text("late")
+    offered = jev.target_states[0]["candidates"]
+    assert all("banana" not in label for label in offered.values())
+    for cid in ("c03", "c04"):
+        window.output.link_activated.emit(f"choose:{window._chooser_serial}:{cid}")
+    assert launches == []
+
+
+def test_unknown_target_id_opens_nothing(qtbot, window, jev, files, launches, fake_installed):
+    jev.result = decision("open_file", 0.95)
+    jev.target = target("c42")  # Jev "answers" an id that was never offered
+    route(qtbot, window, "open the README")
+    assert launches == []
+    assert last_line(window) == "Router error: invalid decision received."
+
+
+def test_nothing_to_choose_from(qtbot, window, jev, isolated_home, launches):
+    jev.result = decision("open_file", 0.95)
+    route(qtbot, window, "open the README")  # empty home: no candidates, no second request
+    assert last_line(window).startswith("Nothing here matches")
+    assert jev.target_states == [] and launches == []

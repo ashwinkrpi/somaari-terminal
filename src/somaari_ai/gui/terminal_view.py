@@ -16,6 +16,7 @@ from PySide6.QtGui import (
     QFontMetrics,
     QGuiApplication,
     QKeyEvent,
+    QMouseEvent,
     QTextCharFormat,
     QTextCursor,
 )
@@ -162,9 +163,13 @@ def format_prompt(user: str, host: str, cwd: Path, home: Path) -> str:
 
 
 class TerminalView(QPlainTextEdit):
-    """Read-only output. Keystrokes other than scrolling and copy go to the command input."""
+    """Read-only output. Keystrokes other than scrolling and copy go to the command input.
+
+    append_link() adds clickable lines (the chooser); a click emits link_activated(href).
+    """
 
     copy_requested = Signal()
+    link_activated = Signal(str)
 
     def __init__(self, theme: str, scrollback_lines: int, parent: QWidget | None = None):
         super().__init__(parent)
@@ -178,6 +183,7 @@ class TerminalView(QPlainTextEdit):
         self._formats: dict[tuple[OutputKind, int | None, bool], QTextCharFormat] = {}
         self._parsers: dict[OutputKind, AnsiParser] = {}
         self._overwrite_line = False  # a \r was seen: the next text replaces the current line
+        self.viewport().setMouseTracking(True)  # hand cursor over links (event-driven, no timer)
 
     def set_key_target(self, widget: QWidget) -> None:
         self._key_target = widget
@@ -224,6 +230,20 @@ class TerminalView(QPlainTextEdit):
         """Append text as its own line (starts a new line unless already at a line start)."""
         self.append(text if self.at_line_start() else "\n" + text, kind)
 
+    def append_link(self, text: str, href: str, kind: OutputKind = OutputKind.SYSTEM) -> None:
+        """Append a clickable line; clicking it emits link_activated(href)."""
+        fmt = QTextCharFormat(self.char_format(kind))
+        fmt.setAnchor(True)
+        fmt.setAnchorHref(href)
+        fmt.setFontUnderline(True)
+        repin = self._pinned()
+        self._overwrite_line = False
+        if not self.at_line_start():
+            self._insert("\n", self.char_format(kind))
+        self._insert(text, fmt)
+        self._insert("\n", self.char_format(kind))  # following text never extends the link
+        repin()
+
     def at_line_start(self) -> bool:
         return self.document().isEmpty() or self.document().lastBlock().text() == ""
 
@@ -262,6 +282,19 @@ class TerminalView(QPlainTextEdit):
         height = max(metrics.lineSpacing(), 1)
         view = self.viewport().size()
         return max(view.width() // width, 20), max(view.height() // height, 5)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt override)
+        on_link = bool(self.anchorAt(event.position().toPoint()))
+        shape = Qt.CursorShape.PointingHandCursor if on_link else Qt.CursorShape.IBeamCursor
+        self.viewport().setCursor(shape)
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt override)
+        href = self.anchorAt(event.position().toPoint())
+        selecting = self.textCursor().hasSelection()
+        super().mouseReleaseEvent(event)
+        if href and event.button() == Qt.MouseButton.LeftButton and not selecting:
+            self.link_activated.emit(href)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt override)
         mods, key = key_mods(event), event.key()

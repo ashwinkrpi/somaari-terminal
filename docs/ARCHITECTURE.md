@@ -18,8 +18,20 @@ Read this when working on routing, security, AI or the executor. Update it as th
   command by itself. Each decision (redacted input, answer, probabilities, confidence, risk, gate,
   latency) goes to `logs/jev-decisions.jsonl`. No key / disabled / offline / auth / 429 →
   "AI routing unavailable — type a command, path or URL." and status "Jev offline"/"Jev off";
-  everything deterministic keeps working. From Stage 7, a Choice over real candidates Python
-  gathers (files, folders, apps) — it can never invent a path.
+  everything deterministic keeps working.
+- **Target resolution (Stage 7):** a confident open_file/open_directory/open_application intent
+  triggers a second Jev request. `candidates.gather()` collects real candidates (cwd depth 1–2;
+  newest items of `candidates.recent_dirs`; the recent dirs, bookmarks and home's top folders for
+  directories; `AppRegistry.list_apps()` for apps) with per-source/total caps (≤120), a time
+  budget, no symlinks out of home, dotfiles only on request, and a type filter from words like
+  "pdf"/"photo". Labels (type, size, relative age, location) are built in code; names only if
+  `privacy.share_filenames`, full paths only if `privacy.share_paths`. The state lists them under
+  opaque ids (`c01…`); a Choice over the ids + `none` and an "exists" Noul come back
+  (line-by-line-search cookbook pattern). Open only if choice ≠ none, confidence ≥ act and
+  exists ≥ `TARGET_EXISTS_THRESHOLD`; the path opened is the candidate's own (`openers.open_path`
+  still refuses executables). Otherwise the top ≤5 go to a clickable chooser in the output
+  (`TerminalView.append_link`, href `choose:<serial>:<id>`); a click resolves only ids in the
+  current chooser's map, and each new request expires it. Jev can never invent a path.
 - **Keys:** `envfile.load_api_keys()` (app start only) copies just TYPESAFE/ANTHROPIC/OPENROUTER
   keys from the repo `.env` or `~/.config/somaari-ai/.env`; session env strips them from children.
 - **Generator:** OpenRouter `openrouter/free` (primary; random free model per request) → Claude API

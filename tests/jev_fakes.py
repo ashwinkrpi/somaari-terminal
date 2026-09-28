@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 
 import httpx2
+from pydantic import ValidationError
 
-from somaari_ai.ai.jev_client import JevDecision
-from somaari_ai.ai.jev_questions import JEV_INTENTS
+from somaari_ai.ai.jev_client import JevBadResponse, JevDecision, TargetDecision
+from somaari_ai.ai.jev_questions import JEV_INTENTS, NONE_OPTION
 
 TEST_KEY = "ts-test-" + "k" * 24
 
@@ -74,18 +75,69 @@ def decision(
     )
 
 
-class FakeClassifier:
-    """Stands in for JevClient in router/GUI tests: returns or raises what it was given."""
+def target_body(choice: str, ids: list[str], confidence=0.97, exists=0.95, p=0.97) -> dict:
+    options = [*ids, NONE_OPTION]
+    rest = (1.0 - p) / (len(options) - 1)
+    return {
+        "model": "jev-1.13.0",
+        "answers": {
+            "target": {
+                "type": "choice",
+                "choice": choice,
+                "confidence": confidence,
+                "probabilities": {o: (p if o == choice else rest) for o in options},
+            },
+            "target_exists": {"type": "noul", "noul": exists},
+        },
+        "usage": {"input_tokens": 400, "output_tokens": 30},
+    }
 
-    def __init__(self, result):
+
+def target(choice: str, confidence=0.97, exists=0.95, p=0.97):
+    """A TargetDecision factory: FakeClassifier fills in the offered ids."""
+    return {"choice": choice, "confidence": confidence, "exists": exists, "p": p}
+
+
+class FakeClassifier:
+    """Stands in for JevClient in router/GUI tests: returns or raises what it was given.
+
+    `target` is a target() spec, a callable(ids) -> spec, or an exception.
+    """
+
+    def __init__(self, result, target=None):
         self.result = result
+        self.target = target
         self.states: list = []
+        self.target_states: list = []
 
     def classify(self, state):
         self.states.append(state)
         if isinstance(self.result, Exception):
             raise self.result
         return self.result
+
+    def resolve_target(self, state, ids):
+        self.target_states.append(state)
+        spec = self.target(ids) if callable(self.target) else self.target
+        if isinstance(spec, Exception):
+            raise spec
+        if spec is None:
+            raise AssertionError("resolve_target called but no target answer configured")
+        options = [*ids, NONE_OPTION]
+        rest = (1.0 - spec["p"]) / (len(options) - 1)
+        try:
+            return TargetDecision(
+                choice=spec["choice"],
+                confidence=spec["confidence"],
+                probabilities={o: (spec["p"] if o == spec["choice"] else rest) for o in options},
+                exists=spec["exists"],
+                options=tuple(options),
+                model="jev-1.13.0",
+                request_id="req-2",
+                latency_ms=90,
+            )
+        except ValidationError:  # like JevClient: an id we never offered
+            raise JevBadResponse("invalid decision received") from None
 
     def close(self):
         pass

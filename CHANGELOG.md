@@ -45,3 +45,8 @@
 - [2026-09-28] envfile.py loads only the three API keys from .env at app start — keys available without leaking other .env entries to commands
 - [2026-09-28] Config: router.act_threshold/ask_threshold overrides, jev.model/max_retries/log_decisions, privacy.share_paths — tunable without code changes
 - [2026-09-28] scripts/jev_smoke.py: live Part E table (answer, confidence, gate, risk, latency) — check Jev on real inputs when a key is present
+- [2026-09-28] Stage 7 candidates.py: real open-candidates (cwd depth 1–2, newest in Downloads/Documents/Desktop, bookmarks, home folders, installed apps) with caps, a time budget, no symlinks out of home, hidden only on request, type filter (pdf/photo/video…) and labels like "modified yesterday, in Downloads" — `open …` can pick from what actually exists
+- [2026-09-28] Jev target request: Choice over opaque candidate ids + "none" and an "exists" Noul; opens only when confident, else a clickable chooser of the top 5 — "open the README" / "open the PDF I downloaded yesterday" work and never invent a path
+- [2026-09-28] Clickable chooser lines in the output (hand cursor, expire on the next request; forged or stale links open nothing) — pick the right file with one click
+- [2026-09-28] Config: candidates.* (recent_dirs, recent_limit, cwd_depth, max_candidates, scan_time_s, bookmarks) and privacy.share_filenames; README privacy section — control what is scanned and sent
+- [2026-09-28] scripts/jev_smoke.py --targets: live target-resolution table on a temporary fixture home — check picks without touching real files

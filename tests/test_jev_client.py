@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import httpx2
 import pytest
-from jev_fakes import TEST_KEY, Recorder, api_body
+from jev_fakes import TEST_KEY, Recorder, api_body, target_body
 
 from somaari_ai.ai.jev_client import (
     JevAuthError,
@@ -185,3 +185,59 @@ def test_key_never_in_error_text(cfg, with_key):
     with pytest.raises(JevAuthError) as exc:
         client.classify(STATE)
     assert TEST_KEY not in str(exc.value)
+
+
+# --- target resolution -------------------------------------------------------------------------
+
+TARGET_STATE = {
+    "request": "open the README",
+    "current_folder": "proj",
+    "candidates": {"c01": "main.py — Python script", "c02": "README.md — Markdown file"},
+}
+
+
+def test_resolve_target_parses(cfg, with_key):
+    client, rec = client_for(cfg, target_body("c02", ["c01", "c02"], 0.97, 0.95))
+    result = client.resolve_target(TARGET_STATE, ["c01", "c02"])
+    assert result.choice == "c02" and result.confidence == 0.97 and result.exists == 0.95
+    assert result.options == ("c01", "c02", "none")
+    assert result.ranked()[0][0] == "c02"
+    body = rec.bodies[0]
+    assert body["state"] == TARGET_STATE  # labels live in the state …
+    criteria = body["questions"]["target"]["criteria"]
+    assert list(criteria) == ["c01", "c02", "none"]  # … options are only opaque ids
+    assert criteria["c01"] is None and criteria["none"]
+    assert body["questions"]["target_exists"]["type"] == "noul"
+
+
+def test_resolve_target_rejects_unoffered_id(cfg, with_key):
+    body = target_body("c02", ["c01", "c02"])
+    body["answers"]["target"]["choice"] = "/etc/passwd"
+    client, _ = client_for(cfg, body)
+    with pytest.raises(JevBadResponse):
+        client.resolve_target(TARGET_STATE, ["c01", "c02"])
+
+
+def test_resolve_target_rejects_unoffered_probability(cfg, with_key):
+    body = target_body("c01", ["c01", "c02"])
+    body["answers"]["target"]["probabilities"]["c77"] = 0.0
+    client, _ = client_for(cfg, body)
+    with pytest.raises(JevBadResponse):
+        client.resolve_target(TARGET_STATE, ["c01", "c02"])
+
+
+def test_resolve_target_errors_map(cfg, with_key):
+    client, _ = client_for(cfg, httpx2.Response(429, json={}))
+    with pytest.raises(JevRateLimited):
+        client.resolve_target(TARGET_STATE, ["c01", "c02"])
+
+
+def test_target_questions_validate_ids():
+    from somaari_ai.ai.jev_questions import build_target_questions
+
+    with pytest.raises(ValueError):
+        build_target_questions([])
+    with pytest.raises(ValueError):
+        build_target_questions(["none"])
+    with pytest.raises(ValueError):
+        build_target_questions([f"c{i}" for i in range(121)])
