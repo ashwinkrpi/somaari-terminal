@@ -3,11 +3,25 @@
 Read this when working on routing, security, AI or the executor. Update it as the design evolves.
 
 - **Routing order:** builtins (cd, export, clear, history, exit, help) → deterministic detector
-  (URL, existing path, search prefix, app alias, clear shell command) → Jev.
-  `detector.detect()` returns a `models.RouteDecision` or None (→ Jev from Stage 6). Opening URLs,
-  files, searches and apps is `openers.py` (detached, no shell, http(s) only, never executables).
-- **Jev** answers a Choice (intent) + Noul (destructive risk) in one call, and a Choice over real
-  candidates Python gathers (files, folders, apps). It can never invent a path.
+  (URL, existing path, search prefix, app alias, clear shell command) → Jev. `router.route_local()`
+  (builtins + `detector.detect()`, GUI thread, fast) returns a `RouteOutcome` or None; None →
+  `router.route_ai()` on the worker pool. `router.route()` chains both for scripts/tests. Opening
+  URLs, files, searches and apps is `openers.py` (detached, no shell, http(s) only, never executables).
+- **Jev** (`ai/jev_client.py`, official SDK, sync client on the worker pool) answers an intent
+  Choice (shell_request, open_file, open_directory, open_application, web_search, ask_ai, help,
+  unknown) + a destructive-risk Noul in ONE request. Questions and threshold defaults live only in
+  `ai/jev_questions.py` (config `router.act/ask_threshold` may override). State (`context.py`):
+  `request`, `system.{os,desktop}`, `current_folder` (name only unless `privacy.share_paths`),
+  `installed_apps`. Gate: confidence ≥ act → act; ≥ ask → chooser; below → "not sure" + chooser.
+  Stage 6 acts only on web_search (query: detector's prefix extractor, else raw text) and help;
+  other intents are shown as `[AI] intent: … · confidence …`. A Jev answer never becomes a shell
+  command by itself. Each decision (redacted input, answer, probabilities, confidence, risk, gate,
+  latency) goes to `logs/jev-decisions.jsonl`. No key / disabled / offline / auth / 429 →
+  "AI routing unavailable — type a command, path or URL." and status "Jev offline"/"Jev off";
+  everything deterministic keeps working. From Stage 7, a Choice over real candidates Python
+  gathers (files, folders, apps) — it can never invent a path.
+- **Keys:** `envfile.load_api_keys()` (app start only) copies just TYPESAFE/ANTHROPIC/OPENROUTER
+  keys from the repo `.env` or `~/.config/somaari-ai/.env`; session env strips them from children.
 - **Generator:** OpenRouter `openrouter/free` (primary; random free model per request) → Claude API
   (fallback on timeout/429/5xx or invalid JSON after one retry), behind `privacy.allow_cloud`. Ollama is optional and off by default (RAM); detected, never started.
   Turns natural-language shell requests into one proposed command; `ask_ai` answers text only — no execution.
@@ -40,7 +54,8 @@ Read this when working on routing, security, AI or the executor. Update it as th
   check → `CommandRunner` (executor.py) on the worker pool. stdout and stderr use separate PTYs;
   exit via pidfd, stop via a self-pipe, so nothing polls. Core modules (session, builtins, ansi,
   executor) import no Qt.
-- **Layout:** src/somaari_ai/ (core), src/somaari_ai/ai/ (Jev, generator, OpenRouter, Anthropic, Ollama),
+- **Layout:** src/somaari_ai/ (core, router, context), src/somaari_ai/ai/ (jev_questions, jev_client,
+  decision_log; later generator, OpenRouter, Anthropic, Ollama),
   src/somaari_ai/gui/. GUI imports core, never the reverse.
 - **Paths:** user config `~/.config/somaari-ai/config.yaml`; data/logs/history `~/.local/share/somaari-ai/`.
   Repo on the dev Pi: `~/code/ai-projects/somaari-ai` — app code and scripts must never depend on this location.

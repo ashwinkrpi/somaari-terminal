@@ -36,3 +36,12 @@
 - [2026-09-27] ConfirmDialog: origin, exact command (invisible chars shown), reasons, "Run once"/"Cancel" with Cancel default; Enter never approves; blocked commands get Close only — approving takes a deliberate click
 - [2026-09-27] Approved commands with sudo anywhere in the parse (e.g. `(sudo ls)`) hand off to the external terminal — the password prompt always has a real terminal
 - [2026-09-27] Parser warmed on the worker pool at startup; validate ~1 ms warm — GUI thread never pays the import
+- [2026-09-28] Stage 6 ai/jev_questions.py: intent Choice (8 options with descriptions + examples) and destructive-risk Noul asked in one Jev request; all thresholds here — one place to tune what Jev is asked
+- [2026-09-28] ai/jev_client.py: official TypeSafe SDK (lazy import), key from TYPESAFE_API_KEY, model/timeout/retries from config, typed JevDecision, offline/auth/rate-limit/bad-response errors — Jev calls can't hang the app or leak the key
+- [2026-09-28] router.py: builtins → detector → Jev with confidence gates (act / chooser / not sure); `[AI] intent: … · confidence …` shown; web_search and help carried out — prose like `find Raspberry Pi Python tutorials` now gets routed instead of a placeholder
+- [2026-09-28] context.py: small Jev state (request, OS/desktop, folder name only unless privacy.share_paths, installed app aliases) — relevant context without leaking paths
+- [2026-09-28] Offline: no key / network down / API error → "AI routing unavailable — type a command, path or URL." and "Jev offline"; Jev runs on the worker pool and Stop abandons it — terminal stays fully usable without AI
+- [2026-09-28] logs/jev-decisions.jsonl: redacted input, answer, probabilities, confidence, risk, gate, latency, questions version — data to calibrate thresholds later
+- [2026-09-28] envfile.py loads only the three API keys from .env at app start — keys available without leaking other .env entries to commands
+- [2026-09-28] Config: router.act_threshold/ask_threshold overrides, jev.model/max_retries/log_decisions, privacy.share_paths — tunable without code changes
+- [2026-09-28] scripts/jev_smoke.py: live Part E table (answer, confidence, gate, risk, latency) — check Jev on real inputs when a key is present

@@ -1,10 +1,12 @@
 # somaari-ai default configuration.
 # Override any key in ~/.config/somaari-ai/config.yaml (nested sections merge; lists replace).
-# Unknown keys are rejected. Jev thresholds live in code (ai/jev_questions.py), not here.
+# Unknown keys are rejected. Jev threshold defaults live in code (ai/jev_questions.py).
 
 router:
   ai_routing: true          # false = deterministic routing only (no Jev)
-  timeout_s: 8.0
+  timeout_s: 8.0            # total Jev budget per request, retries included
+  act_threshold: null       # Jev confidence to act on; null = default in ai/jev_questions.py
+  ask_threshold: null       # below this: "not sure" + chooser; null = default
 
 terminal:
   shell: /bin/bash          # shell used by the PTY executor (runs `shell -c <command>`)
@@ -217,7 +219,10 @@ security:
 
 jev:
   enabled: true
-  timeout_s: 5.0
+  model: jev-latest         # alias; pin e.g. jev-1.13.0 once thresholds are calibrated
+  timeout_s: 5.0            # per HTTP attempt
+  max_retries: 1
+  log_decisions: true       # ~/.local/share/somaari-ai/logs/jev-decisions.jsonl (input redacted)
 
 generator:
   providers: [openrouter, anthropic]   # tried in order
@@ -235,6 +240,7 @@ ollama:
 
 privacy:
   allow_cloud: true         # false = no Claude/OpenRouter/Jev calls
+  share_paths: false        # true = send full paths (not just folder names) to AI services
 
 logging:
   enabled: true

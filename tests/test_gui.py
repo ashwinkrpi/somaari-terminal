@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import shutil
+import threading
 import time
 from pathlib import Path
 
 import pytest
+from jev_fakes import TEST_KEY, FakeClassifier, decision
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QFontMetrics, QGuiApplication
 
+from somaari_ai.ai.jev_client import JevBadResponse, JevOffline
 from somaari_ai.config import AppConfig
 from somaari_ai.gui import main_window as main_window_mod
-from somaari_ai.gui.main_window import MainWindow, RunState
+from somaari_ai.gui.main_window import AiStatus, MainWindow, RunState
 from somaari_ai.gui.terminal_view import OutputKind, format_prompt, resolve_font
 
 CTRL = Qt.KeyboardModifier.ControlModifier
@@ -193,9 +196,10 @@ def test_settings_button_opens_placeholder(qtbot, window):
 
 
 def test_ai_status(window):
-    window.set_ai_status(True)
+    window.set_ai_status(AiStatus.OK)
     assert window.ai_label.text() == "AI: Jev ok"
-    window.set_ai_status(False)
+    assert window.ai_status is AiStatus.OK
+    window.set_ai_status(AiStatus.OFFLINE)
     assert window.ai_label.text() == "AI: Jev offline"
 
 
@@ -400,15 +404,19 @@ def test_missing_path_not_guessed(qtbot, window, launches):
     assert last_line(window) == "not found: ~/Documents/report.pdf"
 
 
-def test_prose_gets_placeholder(qtbot, window, launches):
+def test_prose_without_key_is_not_run(qtbot, window, launches):
+    # No TYPESAFE_API_KEY in tests: the detector declines, Jev is unavailable, nothing runs.
     type_command(qtbot, window, "find Raspberry Pi Python tutorials")
     assert launches == [] and window.run_state is RunState.IDLE
-    assert last_line(window) == "Not sure what you mean — AI routing arrives in a later stage."
+    assert last_line(window) == "AI routing unavailable — type a command, path or URL."
+    assert window.ai_status is AiStatus.OFFLINE
 
 
-def test_unknown_word_placeholder(qtbot, window):
+def test_unknown_word_without_key(qtbot, window):
     type_command(qtbot, window, "nosuchcommand")
-    assert last_line(window).startswith("`nosuchcommand` isn't an installed command, file or URL")
+    text = window.output.toPlainText()
+    assert "`nosuchcommand` isn't an installed command, file or URL" in text
+    assert last_line(window) == "AI routing unavailable — type a command, path or URL."
 
 
 def test_opener_error_shown(qtbot, window, launches, monkeypatch):
@@ -558,3 +566,132 @@ def test_policy_uses_session_cwd(qtbot, window, isolated_home):
     type_command(qtbot, window, "rm -rf *")
     assert not window.confirm_dialog.blocked
     answer_dialog(qtbot, window, approve=False)
+
+
+# --- Jev routing (fake classifier; no network) -------------------------------------------------
+
+
+@pytest.fixture
+def jev(window, monkeypatch):
+    monkeypatch.setenv("TYPESAFE_API_KEY", TEST_KEY)
+    fake = FakeClassifier(decision("web_search", 0.93))
+    window.jev = fake
+    return fake
+
+
+def route(qtbot, win, text):
+    type_command(qtbot, win, text)
+    qtbot.waitUntil(lambda: win.run_state is RunState.IDLE, timeout=3000)
+    return win.output.toPlainText()
+
+
+def test_initial_ai_status(qtbot, monkeypatch):
+    win = MainWindow(AppConfig())
+    qtbot.addWidget(win)
+    assert win.ai_status is AiStatus.OFFLINE  # no key in tests
+    monkeypatch.setenv("TYPESAFE_API_KEY", TEST_KEY)
+    win2 = MainWindow(AppConfig())
+    qtbot.addWidget(win2)
+    assert win2.ai_status is AiStatus.READY  # no health ping at startup
+    win3 = MainWindow(AppConfig.model_validate({"router": {"ai_routing": False}}))
+    qtbot.addWidget(win3)
+    assert win3.ai_status is AiStatus.OFF
+
+
+def test_jev_web_search_runs(qtbot, window, jev, launches, fake_installed):
+    text = route(qtbot, window, "find Raspberry Pi Python tutorials")
+    assert "[AI] intent: web_search · confidence 0.93" in text
+    assert jev.states[0]["request"] == "find Raspberry Pi Python tutorials"
+    url = launches[0][0][-1]
+    assert url.startswith("https://duckduckgo.com/?q=") and "Raspberry" in url
+    assert window.ai_status is AiStatus.OK
+
+
+def test_jev_shell_request_is_display_only(qtbot, window, jev, launches):
+    jev.result = decision("shell_request", 0.95, risk=0.9)
+    text = route(qtbot, window, "delete all temporary files")
+    assert "[AI] intent: shell_request · confidence 0.95 · may change system state" in text
+    assert last_line(window).startswith("run a command: arrives in a later stage")
+    assert launches == [] and window.confirm_dialog is None
+
+
+def test_jev_help(qtbot, window, jev):
+    jev.result = decision("help", 0.9)
+    text = route(qtbot, window, "what can you do?")
+    assert "somaari-ai builtins:" in text
+
+
+def test_jev_medium_confidence_shows_chooser(qtbot, window, jev, launches):
+    jev.result = decision("web_search", 0.6, p=0.6)
+    text = route(qtbot, window, "raspberry pi cases")
+    assert "I couldn't confidently" not in text
+    assert last_line(window).startswith("Did you mean: 1) web search 60%")
+    assert launches == []
+
+
+def test_jev_low_confidence_says_so(qtbot, window, jev, launches):
+    jev.result = decision("ask_ai", 0.2, p=0.4)
+    text = route(qtbot, window, "pi thing")
+    assert "I couldn't confidently work out what you want." in text
+    assert last_line(window).startswith("Did you mean: 1) ask AI 40%")
+    assert launches == []
+
+
+def test_jev_offline_keeps_terminal_usable(qtbot, window, jev):
+    jev.result = JevOffline("cannot reach TypeSafe")
+    route(qtbot, window, "show me the files here")
+    assert last_line(window) == "AI routing unavailable — type a command, path or URL."
+    assert window.ai_status is AiStatus.OFFLINE
+    assert "hello-offline" in run_command(qtbot, window, "echo hello-offline")
+
+
+def test_jev_bad_response(qtbot, window, jev):
+    jev.result = JevBadResponse("junk")
+    route(qtbot, window, "show me the files here")
+    assert last_line(window) == "Router error: invalid decision received."
+    assert window.ai_status is AiStatus.ERROR
+
+
+def test_jev_lookup_is_busy_and_stop_abandons_it(qtbot, window, jev):
+    release = threading.Event()
+
+    class Slow(FakeClassifier):
+        def classify(self, state):
+            release.wait(5)
+            return super().classify(state)
+
+    window.jev = Slow(decision("web_search", 0.93))
+    type_command(qtbot, window, "find Raspberry Pi Python tutorials")
+    assert window.run_state is RunState.ROUTING
+    assert window.stop_button.isEnabled()
+    type_command(qtbot, window, "echo too-soon")
+    assert "busy:" in last_line(window)
+    window.stop_requested.emit()
+    assert window.run_state is RunState.IDLE
+    assert last_line(window) == "cancelled — AI lookup abandoned"
+    release.set()
+    qtbot.wait(200)  # let the abandoned lookup finish; its answer must be dropped
+    assert "[AI]" not in window.output.toPlainText()
+    assert "later-ok" in run_command(qtbot, window, "echo later-ok")
+
+
+def test_gui_thread_not_blocked_by_jev(qtbot, window, jev):
+    release = threading.Event()
+
+    class Slow(FakeClassifier):
+        def classify(self, state):
+            release.wait(5)
+            return super().classify(state)
+
+    window.jev = Slow(decision("web_search", 0.3))
+    ticks = []
+    timer = QTimer()
+    timer.setInterval(20)
+    timer.timeout.connect(lambda: ticks.append(1))
+    timer.start()
+    type_command(qtbot, window, "something vague")
+    qtbot.wait(200)
+    assert len(ticks) >= 5
+    release.set()
+    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=3000)
+    timer.stop()

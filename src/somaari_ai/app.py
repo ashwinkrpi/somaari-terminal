@@ -6,7 +6,9 @@ import os
 import signal
 import sys
 
+from somaari_ai.ai.decision_log import setup_decision_log
 from somaari_ai.config import APP_NAME, ConfigError, get_config
+from somaari_ai.envfile import load_api_keys
 from somaari_ai.logging_setup import setup_logging
 
 
@@ -27,6 +29,8 @@ def run(argv: list[str] | None = None) -> int:
         print(f"somaari-ai: {e}", file=sys.stderr)
         return 2
     setup_logging(cfg)
+    setup_decision_log(cfg)
+    load_api_keys()  # only the three known keys; never overrides the environment
 
     from PySide6.QtWidgets import QApplication
 

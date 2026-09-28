@@ -55,3 +55,25 @@ class RouteDecision(BaseModel):
             if parts.scheme not in ("http", "https") or not parts.netloc:
                 raise ValueError("url target must be an http(s) URL")
         return self
+
+
+class Gate(StrEnum):
+    """What the router does with a Jev answer, by confidence (thresholds: ai/jev_questions.py)."""
+
+    ACT = "act"  # confident: carry the intent out (only web_search/help do so in Stage 6)
+    CHOOSE = "choose"  # plausible: show the chooser
+    UNSURE = "unsure"  # not confident: say so, show the chooser
+
+
+class AiRoute(BaseModel):
+    """Jev's routing answer mapped onto our intents, for display, execution and logging."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    jev_intent: str  # the option label Jev picked (e.g. "shell_request")
+    intent: Intent
+    confidence: float = Field(ge=0.0, le=1.0)
+    gate: Gate
+    destructive_risk: float = Field(ge=0.0, le=1.0)
+    alternatives: list[tuple[str, float]] = Field(default_factory=list)  # (label, p), best first
+    latency_ms: int = Field(default=0, ge=0)
