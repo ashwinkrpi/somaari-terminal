@@ -69,3 +69,9 @@
 - [2026-09-29] Optional timestamps per command (ui.timestamps) — see when things ran
 - [2026-09-29] Tab completion for paths and executables (local, off the GUI thread) — terminal muscle memory
 - [2026-09-29] Config validation for ollama.host/model and terminal commands — the settings dialog can't save a broken config
+- [2026-09-29] Stage 11 install.sh: venv + editable install (--dev, --skip-pip), XDG config/data dirs, commented-out user config.yaml and .env (mode 600) only if absent, required/optional tool check, empty API key names, XFCE menu entry with Exec computed at install time — one idempotent, sudo-free install
+- [2026-09-29] run.sh: runs from any directory/menu/SSH with the checkout's venv, passes args through; .env is loaded by the app (only the three keys), never sourced — no .env contents leak into commands
+- [2026-09-29] uninstall.sh: removes only its own .desktop entry, asks before deleting config/data (--yes / --keep-data), never touches the checkout — clean removal
+- [2026-09-29] assets/somaari-ai.svg as menu and window icon — recognisable in the menu and panel
+- [2026-09-29] envfile.missing_api_keys(): names of unset keys, never values — install summary without printing secrets
+- [2026-09-29] README: install/run/uninstall, privacy summary (OpenRouter free models may log prompts), security model, config reference, troubleshooting — usable without reading the plan

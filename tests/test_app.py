@@ -29,6 +29,7 @@ def test_run_shows_main_window(qtbot, monkeypatch, isolated_home):
     assert app.run() == 0
     windows = [w for w in QApplication.topLevelWidgets() if isinstance(w, MainWindow)]
     assert any(w.isVisible() for w in windows)
+    assert not QApplication.windowIcon().isNull()
     for w in windows:
         w.close()
     assert (isolated_home / ".local" / "share" / "somaari-ai" / "logs").is_dir()

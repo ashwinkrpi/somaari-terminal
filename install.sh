@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+# Install somaari-ai for the current user: venv, config/data dirs, .env, XFCE menu entry.
+# Idempotent: safe to re-run after `git pull`. Never uses sudo; never overwrites your config or .env.
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: ./install.sh [--dev] [--skip-pip]
+
+  --dev        also install test/lint tools (pytest, pytest-qt, ruff)
+  --skip-pip   reuse the packages already in .venv (re-runs only the setup steps)
+EOF
+}
+
+DEV=0
+SKIP_PIP=0
+for arg in "$@"; do
+    case "$arg" in
+        --dev) DEV=1 ;;
+        --skip-pip) SKIP_PIP=1 ;;
+        -h | --help) usage; exit 0 ;;
+        *) echo "install.sh: unknown option: $arg" >&2; usage >&2; exit 2 ;;
+    esac
+done
+
+REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+APP=somaari-ai
+VENV="$REPO_DIR/.venv"
+: "${HOME:?HOME is not set}"
+# Same locations platformdirs uses on Linux (config.app_paths), so the app finds them.
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$APP"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/$APP"
+APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+DESKTOP_FILE="$APPS_DIR/$APP.desktop"
+RUN_SH="$REPO_DIR/run.sh"
+ICON="$REPO_DIR/assets/$APP.svg"
+
+NOTES=()
+note() { NOTES+=("$1"); }
+step() { printf '==> %s\n' "$1"; }
+die() { printf 'install.sh: %s\n' "$1" >&2; exit 1; }
+
+# --- Required commands -------------------------------------------------------------------
+step "Checking required commands"
+for cmd in bash xdg-open; do
+    command -v "$cmd" >/dev/null 2>&1 || die "'$cmd' is required but not installed (apt: ${cmd/xdg-open/xdg-utils})."
+done
+
+# --- Python >= 3.11 ----------------------------------------------------------------------
+python_ok() { "$1" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; }
+
+PYTHON=""
+for candidate in "${PYTHON_BIN:-}" python3.13 python3.12 python3.11 python3; do
+    [[ -n "$candidate" ]] || continue
+    if command -v "$candidate" >/dev/null 2>&1 && python_ok "$candidate"; then
+        PYTHON="$(command -v "$candidate")"
+        break
+    fi
+done
+[[ -n "$PYTHON" ]] || die "Python 3.11 or newer is required (found: $(python3 --version 2>&1 || echo none))."
+step "Using $("$PYTHON" --version) ($PYTHON)"
+
+# --- Virtual environment -----------------------------------------------------------------
+if [[ -x "$VENV/bin/python" ]] && python_ok "$VENV/bin/python"; then
+    step "Reusing $VENV"
+else
+    [[ ! -e "$VENV" ]] || die "$VENV exists but is broken or too old; remove it and re-run."
+    step "Creating $VENV"
+    "$PYTHON" -m venv "$VENV" ||
+        die "could not create the venv; install the venv module (apt: python3-venv) and re-run."
+fi
+
+if [[ "$SKIP_PIP" == 1 ]]; then
+    step "Skipping pip (--skip-pip)"
+    "$VENV/bin/python" -c 'import somaari_ai' 2>/dev/null ||
+        die "--skip-pip: somaari_ai is not installed in $VENV; run without --skip-pip."
+else
+    # Editable install: config/default.yaml and prompts/ are read from this checkout.
+    target="."
+    [[ "$DEV" == 1 ]] && target=".[dev]"
+    step "Installing somaari-ai into the venv (pip install -e \"$target\")"
+    (cd "$REPO_DIR" && "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check -e "$target")
+fi
+
+# --- Config and data dirs ----------------------------------------------------------------
+step "Creating $CONFIG_DIR and $DATA_DIR"
+mkdir -p "$CONFIG_DIR" "$DATA_DIR/logs" "$DATA_DIR/history"
+
+USER_CONFIG="$CONFIG_DIR/config.yaml"
+if [[ -e "$USER_CONFIG" ]]; then
+    note "Kept your existing $USER_CONFIG"
+else
+    # A commented-out copy: shows every option without pinning today's defaults (lists such as
+    # the security rules replace rather than merge, so a live copy would freeze them).
+    {
+        echo "# somaari-ai user settings. Uncomment and change only what you need; everything else"
+        echo "# comes from $REPO_DIR/config/default.yaml and follows updates."
+        echo "# The settings dialog rewrites this file; comments here are not kept."
+        echo "#"
+        sed -e 's/^/# /' -e 's/^# $/#/' "$REPO_DIR/config/default.yaml"
+    } >"$USER_CONFIG"
+    note "Created $USER_CONFIG (all options commented out)"
+fi
+
+# --- .env (API keys) ---------------------------------------------------------------------
+ENV_FILE="$REPO_DIR/.env"
+if [[ -e "$ENV_FILE" ]]; then
+    perms="$(stat -c '%a' "$ENV_FILE")"
+    if [[ "$perms" != 600 ]]; then
+        note "WARNING: $ENV_FILE is mode $perms; restrict it with: chmod 600 \"$ENV_FILE\""
+    fi
+else
+    (umask 077 && cp "$REPO_DIR/.env.example" "$ENV_FILE")
+    chmod 600 "$ENV_FILE"
+    note "Created $ENV_FILE from .env.example (mode 600) — add your keys there"
+fi
+
+# Names only, never values. The app reads the repo .env, then $CONFIG_DIR/.env.
+missing_keys="$(
+    "$VENV/bin/python" - "$ENV_FILE" "$CONFIG_DIR/.env" <<'PY'
+import sys
+from pathlib import Path
+
+from somaari_ai.envfile import missing_api_keys
+
+print(" ".join(missing_api_keys(Path(p) for p in sys.argv[1:])))
+PY
+)"
+
+# --- Optional commands -------------------------------------------------------------------
+FOUND=()
+NOT_FOUND=()
+for cmd in xfce4-terminal thunar brave-browser chromium chromium-browser firefox firefox-esr code ollama; do
+    if command -v "$cmd" >/dev/null 2>&1; then FOUND+=("$cmd"); else NOT_FOUND+=("$cmd"); fi
+done
+
+# --- Menu entry --------------------------------------------------------------------------
+# Desktop Entry spec: quote Exec only when needed, escaping ", `, $ and \ inside the quotes.
+desktop_exec() {
+    local p="$1" b="\\"
+    if [[ "$p" =~ ^[A-Za-z0-9_./+,@:-]+$ ]]; then
+        printf '%s' "$p"
+        return
+    fi
+    # Exec quoting escapes " ` $ \ with a backslash; the file format then doubles every
+    # backslash (so \ becomes \\\\ and " becomes \\"). A literal % is written %%.
+    p="${p//"$b"/"$b$b$b$b"}"
+    p="${p//'"'/"$b$b"'"'}"
+    p="${p//'`'/"$b$b"'`'}"
+    p="${p//'$'/"$b$b"'$'}"
+    p="${p//%/%%}"
+    printf '"%s"' "$p"
+}
+
+step "Writing $DESKTOP_FILE"
+mkdir -p "$APPS_DIR"
+tmp_desktop="$(mktemp "$APPS_DIR/.$APP.XXXXXX")"
+cat >"$tmp_desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=somaari-ai
+GenericName=Smart Terminal
+Comment=Terminal that understands commands, paths, URLs and plain English
+Exec=$(desktop_exec "$RUN_SH")
+Icon=$ICON
+Terminal=false
+Categories=System;Utility;TerminalEmulator;
+Keywords=terminal;shell;ai;assistant;
+StartupNotify=true
+StartupWMClass=$APP
+X-Somaari-AI-Installer=install.sh
+EOF
+chmod 644 "$tmp_desktop"
+mv -f "$tmp_desktop" "$DESKTOP_FILE"
+
+if command -v desktop-file-validate >/dev/null 2>&1; then
+    # Hints are dropped: the spec'd System;Utility; pair always triggers a "two main categories" one.
+    validation="$(desktop-file-validate "$DESKTOP_FILE" 2>&1 | grep -v ': hint: ' || true)"
+    [[ -z "$validation" ]] || note "desktop-file-validate: ${validation//$'\n'/; }"
+fi
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || note "update-desktop-database failed (menu may refresh on next login)"
+fi
+
+# --- Summary -----------------------------------------------------------------------------
+echo
+echo "somaari-ai installed."
+echo "  run        : $RUN_SH   (from SSH: DISPLAY=:0 $RUN_SH)"
+echo "  menu entry : $DESKTOP_FILE"
+echo "  config     : $USER_CONFIG"
+echo "  data/logs  : $DATA_DIR"
+echo "  API keys   : $ENV_FILE"
+if [[ -n "$missing_keys" ]]; then
+    echo "  keys empty : $missing_keys"
+    echo "               (the app still works: TYPESAFE = AI routing, OPENROUTER/ANTHROPIC = AI commands)"
+else
+    echo "  keys empty : none"
+fi
+echo "  found      : ${FOUND[*]:-none}"
+echo "  not found  : ${NOT_FOUND[*]:-none} (optional)"
+for n in "${NOTES[@]}"; do
+    echo "  - $n"
+done
