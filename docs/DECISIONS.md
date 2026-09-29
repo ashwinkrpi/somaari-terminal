@@ -565,6 +565,38 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   and is applied only if the input and cursor are unchanged. Executables are cached per PATH and
   re-read when a PATH directory's mtime changes. Directories stop at 5000 entries.
 
+## Install, run and launcher (Stage 11)
+
+- 2026-09-29 — `install.sh` writes `~/.config/somaari-ai/config.yaml` as a *commented-out* copy of
+  `config/default.yaml`, not a live copy as the plan said. — User lists replace the defaults
+  (they don't merge), so a live copy would freeze today's `security.user_confirm`,
+  `ai_readonly_deny`, etc., and later safety fixes in `default.yaml` would never apply. The
+  commented copy still shows every option; uncommented lines become real overrides.
+- 2026-09-29 — `run.sh` does not source `.env`, although the plan says it "loads .env". — The app
+  already loads the three API keys itself at start (`envfile.load_api_keys`, python-dotenv).
+  Sourcing would run `.env` as shell code and export all of its entries, so they would reach every
+  command the terminal runs (`session.py` strips only the three known keys). Keys set in the
+  environment still take precedence.
+- 2026-09-29 — `pip install -e .` (editable): `config/default.yaml`, `prompts/` and the icon are
+  read from the checkout (`DEFAULT_CONFIG_PATH`), so the checkout *is* the install; `git pull` +
+  `./install.sh` upgrades. `--dev` adds pytest/ruff; `--skip-pip` re-runs only the setup steps.
+- 2026-09-29 — `install.sh` computes XDG dirs in bash (`${XDG_CONFIG_HOME:-$HOME/.config}` …), the
+  same rule platformdirs uses on Linux, so `uninstall.sh` works without the venv. Missing-key
+  names come from `envfile.missing_api_keys()` in the venv (same parser as the app; values never
+  printed).
+- 2026-09-29 — `.desktop`: `Exec` is the absolute `run.sh` path computed at install time, quoted
+  and escaped per the Desktop Entry spec only when it has special characters; `Icon` is the
+  absolute path of `assets/somaari-ai.svg` (nothing copied into icon themes, so uninstall has one
+  file to remove). `StartupWMClass=somaari-ai` matches `setDesktopFileName`. A marker line
+  `X-Somaari-AI-Installer=install.sh` lets `uninstall.sh` refuse to delete an entry it didn't write.
+- 2026-09-29 — An existing `.env` with loose permissions gets a warning, not a `chmod`: the
+  installer only sets modes on files it creates.
+- 2026-09-29 — `uninstall.sh` asks (y/N) before removing config and data; with no terminal it
+  keeps them. `--yes` / `--keep-data` for non-interactive use. It never touches the checkout,
+  `.venv` or the repo `.env`, and deletes only directories named `somaari-ai`.
+- 2026-09-29 — The window uses the same SVG via `QApplication.setWindowIcon` (Qt's SVG image plugin
+  ships in PySide6-Essentials) so the panel/taskbar icon matches the menu.
+
 ## Deferred
 
 - Live Jev status beyond "last call" (no pinging by design).
@@ -587,4 +619,5 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   signal rules, homoglyph detection beyond invisible characters.
 - Generator (from Stage 8): an `openrouter.data_collection: deny` privacy option (free providers may log prompts; denying may
   leave no free model — needs a live check); a per-request "explain this proposal" action; pinning a Claude snapshot id.
-- `install.sh`, `run.sh`, `.desktop` — Stage 11.
+- Install (from Stage 11): installing the icon into the hicolor theme; a `--system` / multi-user
+  install; pip-installing from a wheel instead of editable; auto-upgrade on `git pull`.

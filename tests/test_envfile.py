@@ -31,3 +31,15 @@ def test_default_locations(isolated_home):
     files = envfile.default_env_files()
     assert files[0] == envfile.REPO_ENV_FILE and files[0].name == ".env"
     assert files[1] == isolated_home / ".config" / "somaari-ai" / ".env"
+
+
+def test_missing_api_keys_names_only(tmp_path):
+    a, b = tmp_path / "a.env", tmp_path / "b.env"
+    a.write_text("TYPESAFE_API_KEY=secret-value\nOPENROUTER_API_KEY=\n")
+    b.write_text("ANTHROPIC_API_KEY=  \nOPENROUTER_API_KEY=other\n")
+    missing = envfile.missing_api_keys([a, b, tmp_path / "nope.env"])
+    assert missing == ["ANTHROPIC_API_KEY"]
+
+
+def test_missing_api_keys_all_when_no_files(tmp_path):
+    assert envfile.missing_api_keys([tmp_path / "nope.env"]) == sorted(envfile.PRIVATE_ENV_KEYS)

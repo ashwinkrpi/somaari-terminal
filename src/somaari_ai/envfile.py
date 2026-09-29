@@ -23,6 +23,20 @@ def default_env_files() -> list[Path]:
     return [REPO_ENV_FILE, app_paths().config_dir / ".env"]
 
 
+def missing_api_keys(files: Iterable[Path] | None = None) -> list[str]:
+    """Names of the API keys that no file sets to a non-empty value. Never returns values."""
+    present: set[str] = set()
+    for path in default_env_files() if files is None else files:
+        if not path.is_file():
+            continue
+        try:
+            values = dotenv_values(path)
+        except OSError:
+            continue
+        present.update(name for name in PRIVATE_ENV_KEYS if (values.get(name) or "").strip())
+    return sorted(PRIVATE_ENV_KEYS - present)
+
+
 def load_api_keys(files: Iterable[Path] | None = None) -> list[str]:
     """Set missing API keys from the first file that has them. Returns the key names set."""
     loaded: list[str] = []

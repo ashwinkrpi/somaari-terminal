@@ -1,0 +1,190 @@
+"""install.sh / run.sh / uninstall.sh in a throwaway copy of the repo with a temporary HOME.
+
+install.sh runs with --skip-pip against a symlink to this checkout's .venv, so no network is
+used. The copy lives under a folder with a space to exercise Exec quoting in the .desktop file.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from somaari_ai.config import load_config
+from somaari_ai.envfile import PRIVATE_ENV_KEYS
+
+REPO = Path(__file__).resolve().parents[1]
+SCRIPTS = ["install.sh", "run.sh", "uninstall.sh"]
+
+
+@pytest.fixture
+def fake_repo(tmp_path):
+    repo = tmp_path / "my repo"
+    (repo / "config").mkdir(parents=True)
+    (repo / "assets").mkdir()
+    for name in SCRIPTS:
+        shutil.copy2(REPO / name, repo / name)
+    shutil.copy2(REPO / "config" / "default.yaml", repo / "config" / "default.yaml")
+    shutil.copy2(REPO / ".env.example", repo / ".env.example")
+    shutil.copy2(REPO / "assets" / "somaari-ai.svg", repo / "assets" / "somaari-ai.svg")
+    (repo / ".venv").symlink_to(REPO / ".venv")
+    return repo
+
+
+@pytest.fixture
+def home(tmp_path):
+    h = tmp_path / "script-home"
+    h.mkdir()
+    return h
+
+
+def run_script(repo: Path, home: Path, *args: str, stdin: str | None = None):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
+    env.update(HOME=str(home), PYTHONDONTWRITEBYTECODE="1")
+    for key in PRIVATE_ENV_KEYS:
+        env.pop(key, None)
+    return subprocess.run(  # noqa: S603 - fixed script paths from this repo
+        ["bash", str(repo / args[0]), *args[1:]],  # noqa: S607
+        cwd=home,
+        env=env,
+        input=stdin if stdin is not None else "",
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+def desktop_file(home: Path) -> Path:
+    return home / ".local" / "share" / "applications" / "somaari-ai.desktop"
+
+
+def test_scripts_parse_and_never_use_sudo():
+    for name in SCRIPTS:
+        path = REPO / name
+        assert os.access(path, os.X_OK), f"{name} is not executable"
+        subprocess.run(["bash", "-n", str(path)], check=True)  # noqa: S603, S607
+        code = [ln for ln in path.read_text().splitlines() if not ln.lstrip().startswith("#")]
+        assert not any("sudo" in ln for ln in code), f"{name} mentions sudo outside comments"
+
+
+@pytest.mark.skipif(shutil.which("shellcheck") is None, reason="shellcheck not installed")
+def test_shellcheck_clean():
+    subprocess.run(["shellcheck", *(str(REPO / n) for n in SCRIPTS)], check=True)  # noqa: S603, S607
+
+
+def test_install_sets_up_home(fake_repo, home):
+    result = run_script(fake_repo, home, "install.sh", "--skip-pip")
+    assert result.returncode == 0, result.stderr
+
+    entry = desktop_file(home).read_text()
+    assert f'Exec="{fake_repo}/run.sh"\n' in entry  # path has a space -> quoted
+    assert f"Icon={fake_repo}/assets/somaari-ai.svg\n" in entry
+    assert "Name=somaari-ai\n" in entry
+    assert "Categories=System;Utility;TerminalEmulator;\n" in entry
+    assert str(home) not in entry.replace(str(fake_repo), "")
+
+    config_dir = home / ".config" / "somaari-ai"
+    data_dir = home / ".local" / "share" / "somaari-ai"
+    assert (data_dir / "logs").is_dir() and (data_dir / "history").is_dir()
+
+    # The user config shows every option but overrides nothing.
+    user_config = config_dir / "config.yaml"
+    lines = user_config.read_text().splitlines()
+    assert lines and all(ln.startswith("#") for ln in lines)
+    assert "#   ai_routing: true          # false = deterministic routing only (no Jev)" in lines
+    default = fake_repo / "config" / "default.yaml"
+    assert load_config(default, user_config) == load_config(default, home / "none.yaml")
+
+    env_file = fake_repo / ".env"
+    assert env_file.read_text() == (fake_repo / ".env.example").read_text()
+    assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
+
+    out = result.stdout
+    assert "keys empty : " + " ".join(sorted(PRIVATE_ENV_KEYS)) in out
+    assert "somaari-ai installed." in out
+
+
+def test_install_is_idempotent_and_keeps_user_files(fake_repo, home):
+    assert run_script(fake_repo, home, "install.sh", "--skip-pip").returncode == 0
+    user_config = home / ".config" / "somaari-ai" / "config.yaml"
+    user_config.write_text("ui:\n  font_size: 14\n")
+    env_file = fake_repo / ".env"
+    env_file.write_text("TYPESAFE_API_KEY=do-not-print-me\n")
+
+    result = run_script(fake_repo, home, "install.sh", "--skip-pip")
+    assert result.returncode == 0, result.stderr
+    assert user_config.read_text() == "ui:\n  font_size: 14\n"
+    assert env_file.read_text() == "TYPESAFE_API_KEY=do-not-print-me\n"
+    assert "do-not-print-me" not in result.stdout + result.stderr
+    assert "keys empty : ANTHROPIC_API_KEY OPENROUTER_API_KEY" in result.stdout
+    assert "Kept your existing" in result.stdout
+
+
+def test_install_warns_about_open_env_permissions(fake_repo, home):
+    env_file = fake_repo / ".env"
+    env_file.write_text("")
+    env_file.chmod(0o644)
+    result = run_script(fake_repo, home, "install.sh", "--skip-pip")
+    assert result.returncode == 0
+    assert "WARNING" in result.stdout and "mode 644" in result.stdout
+    assert stat.S_IMODE(env_file.stat().st_mode) == 0o644  # warned, not changed
+
+
+def test_install_rejects_unknown_option(fake_repo, home):
+    result = run_script(fake_repo, home, "install.sh", "--bogus")
+    assert result.returncode == 2
+    assert not desktop_file(home).exists()
+
+
+def test_uninstall_keep_data_then_yes(fake_repo, home):
+    assert run_script(fake_repo, home, "install.sh", "--skip-pip").returncode == 0
+    config_dir = home / ".config" / "somaari-ai"
+    data_dir = home / ".local" / "share" / "somaari-ai"
+    sibling = home / ".config" / "other-app"
+    sibling.mkdir()
+
+    result = run_script(fake_repo, home, "uninstall.sh", "--keep-data")
+    assert result.returncode == 0, result.stderr
+    assert not desktop_file(home).exists()
+    assert config_dir.is_dir() and data_dir.is_dir()
+
+    result = run_script(fake_repo, home, "uninstall.sh", "--yes")
+    assert result.returncode == 0, result.stderr
+    assert not config_dir.exists() and not data_dir.exists()
+    assert sibling.is_dir()
+    assert (fake_repo / ".env").is_file() and (fake_repo / ".venv").exists()
+
+
+def test_uninstall_without_terminal_keeps_data(fake_repo, home):
+    assert run_script(fake_repo, home, "install.sh", "--skip-pip").returncode == 0
+    result = run_script(fake_repo, home, "uninstall.sh", stdin="y\n")  # not a tty: never asks
+    assert result.returncode == 0
+    assert (home / ".config" / "somaari-ai").is_dir()
+    assert "Kept" in result.stdout
+
+
+def test_uninstall_leaves_foreign_desktop_file(fake_repo, home):
+    entry = desktop_file(home)
+    entry.parent.mkdir(parents=True)
+    entry.write_text("[Desktop Entry]\nName=someone else's\n")
+    result = run_script(fake_repo, home, "uninstall.sh", "--keep-data")
+    assert result.returncode == 0
+    assert entry.is_file()
+    assert "not written by install.sh" in result.stdout
+
+
+def test_run_sh_passes_args(home):
+    result = run_script(REPO, home, "run.sh", "--version")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip().startswith("somaari-ai ")
+
+
+def test_run_sh_without_venv(fake_repo, home):
+    (fake_repo / ".venv").unlink()
+    result = run_script(fake_repo, home, "run.sh", "--version")
+    assert result.returncode == 1
+    assert "install.sh" in result.stderr
