@@ -75,3 +75,8 @@
 - [2026-09-29] assets/somaari-ai.svg as menu and window icon — recognisable in the menu and panel
 - [2026-09-29] envfile.missing_api_keys(): names of unset keys, never values — install summary without printing secrets
 - [2026-09-29] README: install/run/uninstall, privacy summary (OpenRouter free models may log prompts), security model, config reference, troubleshooting — usable without reading the plan
+- [2026-09-29] `--profile`: startup phases (ms since process start, CPU, RSS) and per-input step timings to stderr and the app log, never the typed text — measure before optimising
+- [2026-09-29] scripts/perf_bench.py: cold/warm startup, detector, per-input, idle CPU, leftover processes, RSS, opt-in live AI — repeatable Stage 12 numbers
+- [2026-09-29] Fix: finished background jobs (and their runner, env copy, turns) were never freed — PySide's QThreadPool kept every runnable, and lambda slots formed a cycle GC can't see; RSS grew ~60 KB per command
+- [2026-09-29] In-memory command recall capped at history.max_commands — it grew by one entry per command all session
+- [2026-09-29] docs/PERFORMANCE.md: Pi 5 measurements, all targets met (window 1.4 s cold / 1.0 s warm, detector < 8 ms, idle CPU 0.1 %, RSS flat at ~103 MB) — Stage 12 record
