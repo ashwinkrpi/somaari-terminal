@@ -618,6 +618,24 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   and makes network calls only in its `ai` mode. For "cold" start it evicts the app's files with
   `posix_fadvise(DONTNEED)` instead of `drop_caches`, because no sudo is allowed in project
   scripts.
+- 2026-09-29 — Acceptance tests drive the real `MainWindow` (not router.route + security in
+  isolation), because the Part E messages, choosers and "only after the user picks" rules live
+  in the GUI flow. Execution is recorded, not performed: `start_command`, `launch_in_terminal`
+  and `spawn_detached` are replaced and `security.validate` is wrapped to record verdicts, so
+  rows like `run docker ps` never touch the real system.
+- 2026-09-29 — Part E's "No generator (… allow_cloud off …)" row can't produce "No AI generator
+  available.": Jev is a cloud service, so `privacy.allow_cloud: false` stops routing first ("AI
+  routing unavailable …"). Kept as is (cloud off must mean no cloud calls at all); the test
+  documents it. The no-key case does show the Part E message.
+- 2026-09-29 — Ollama down with no other generator: the Jev job already probes the generators
+  (`Generator.available()`), so it also returns the cached `ollama_status()` and the window shows
+  "Ollama not running (<url>)." above the no-generator chooser. No extra request.
+- 2026-09-29 — `scripts/calibrate.py` uses only decisions made with the current
+  `QUESTIONS_VERSION` by default (other wordings answer differently), the latest decision per
+  input, and never suggests thresholds below 0.5 (the confidence-gated routing floor). act = the
+  lowest threshold with ≥ 95 % precision over ≥ 10 labelled requests; ask = the lowest threshold
+  where Jev's top pick in the chooser band is still right ≥ 50 %. All tunable by flags; it prints
+  a config snippet and edits nothing.
 
 ## Deferred
 
@@ -631,7 +649,8 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 - Detector: XDG user-dir names (`xdg-user-dir DOWNLOAD`, localized folder names), fuzzy
   deterministic matching before asking Jev (e.g. a single case-insensitive name hit).
 - Targets (from Stage 7): a second rerank pass (skill-suggestion pattern) if large candidate sets prove noisy; candidates for URLs/bookmarked sites.
-- Jev (from Stage 6): per-intent act thresholds, pinning `jev-1.13.0`, calibration from jev-decisions.jsonl (Stage 13).
+- Jev (from Stage 6): per-intent act thresholds, pinning `jev-1.13.0` (after calibrating with real labelled data).
+- Acceptance (from Stage 13): live E2/E3 (Jev or the generator returning junk) can't be caused on demand; they stay automated-only. calibrate.py could also check the target-resolution decisions (`kind: target`).
 - Executor: typing into a running command (stdin forwarding), resize/SIGWINCH while running,
   managing background jobs, `cd` inside compound commands persisting, `history -c`. Stage 3 hands
   interactive programs off instead.

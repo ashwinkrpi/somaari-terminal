@@ -1,8 +1,8 @@
 """Run shell commands in a PTY and hand interactive programs off to a real terminal. Linux-only.
 
-Only commands the user typed reach this module in Stage 3; from Stage 5 every command passes
-security.validate() first. Commands run as `<shell> -c <command>` in their own session and
-process group so Stop can signal everything they started.
+Every command, typed or AI-generated, passes security.validate() (and a confirmation when
+the verdict asks for one) before it reaches this module. Commands run as `<shell> -c <command>`
+in their own session and process group so Stop can signal everything they started.
 """
 
 from __future__ import annotations

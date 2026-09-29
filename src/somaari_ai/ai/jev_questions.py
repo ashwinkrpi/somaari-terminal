@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from somaari_ai.config import AppConfig
 
-# --- thresholds (starting values; calibrate from jev-decisions.jsonl in Stage 13) -------------
+# --- thresholds (starting values; scripts/calibrate.py suggests new ones from the log) -------
 
 # Choice confidence at or above which the router acts on the intent.
 ACT_THRESHOLD = 0.75
@@ -26,7 +26,7 @@ ACT_THRESHOLD = 0.75
 # follows the Confidence / confidence-gated routing docs.
 ASK_THRESHOLD = 0.5
 # Destructive-risk Noul above which a request counts as "may change system state". Advisory:
-# it can only ever ask for more confirmation (security.ai_risk_hint, Stage 8), never less.
+# it can only ever ask for more confirmation (security.validate's ai_risk_hint), never less.
 DESTRUCTIVE_RISK_THRESHOLD = 0.5
 
 # --- questions ---------------------------------------------------------------------------------

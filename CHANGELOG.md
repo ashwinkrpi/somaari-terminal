@@ -80,3 +80,8 @@
 - [2026-09-29] Fix: finished background jobs (and their runner, env copy, turns) were never freed — PySide's QThreadPool kept every runnable, and lambda slots formed a cycle GC can't see; RSS grew ~60 KB per command
 - [2026-09-29] In-memory command recall capped at history.max_commands — it grew by one entry per command all session
 - [2026-09-29] docs/PERFORMANCE.md: Pi 5 measurements, all targets met (window 1.4 s cold / 1.0 s warm, detector < 8 ms, idle CPU 0.1 %, RSS flat at ~103 MB) — Stage 12 record
+- [2026-09-29] tests/acceptance/: every Part E row (routing, dangerous commands, error messages) through the real window with Jev and the generator faked, asserting route, origin and verdict — the plan's expected behaviour is now a regression suite
+- [2026-09-29] Fix: with Ollama enabled but down and no other generator, a typed request showed only "No AI generator available." — now shows "Ollama not running (<url>)." above the chooser and updates the status bar (Part E)
+- [2026-09-29] scripts/calibrate.py: decision log + hand-labelled CSV → accuracy by intent/confidence, confident mistakes, suggested act/ask thresholds (prints only; --template writes the CSV to label) — thresholds from data instead of guesses
+- [2026-09-29] docs/ACCEPTANCE.md: manual live checklist in Part E order with expected/what-happened columns — a repeatable desktop sign-off
+- [2026-09-29] Stale "Stage N" comments in models/detector/executor/jev_questions updated; ARCHITECTURE.md brought in line with the code (allow_cloud turns Jev off, Ollama reason, Stage 12/13, layout) — docs match behaviour
