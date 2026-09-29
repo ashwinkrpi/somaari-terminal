@@ -333,6 +333,9 @@ class CommandInput(QLineEdit):
         self._history: list[str] = []
         self._index = 0  # == len(history) means "at the draft line"
         self._draft = ""
+        self.max_history = (
+            1000  # recall entries kept in memory (the window sets history.max_commands)
+        )
         self.choice_count = 0  # options in the open chooser; 0 = digits are just typed
 
     @property
@@ -341,13 +344,14 @@ class CommandInput(QLineEdit):
 
     def set_history(self, entries: list[str]) -> None:
         """Replace recall with saved entries (oldest first), e.g. from history.CommandHistory."""
-        self._history = [e for e in entries if e.strip()]
+        self._history = [e for e in entries if e.strip()][-max(self.max_history, 1) :]
         self._index = len(self._history)
         self._draft = ""
 
     def add_history(self, command: str) -> None:
         if command.strip() and (not self._history or self._history[-1] != command):
             self._history.append(command)
+            del self._history[: -max(self.max_history, 1)]  # oldest go first, like the file
             self.history_added.emit(command)
         self._index = len(self._history)
         self._draft = ""

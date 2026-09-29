@@ -33,3 +33,27 @@ def test_run_shows_main_window(qtbot, monkeypatch, isolated_home):
     for w in windows:
         w.close()
     assert (isolated_home / ".local" / "share" / "somaari-ai" / "logs").is_dir()
+
+
+def test_profile_logs_startup_phases(qtbot, monkeypatch, isolated_home):
+    import io
+
+    from somaari_ai import profiling
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setattr(app.signal, "signal", lambda *a: None)
+    monkeypatch.setattr(QApplication, "exec", lambda *a: 0)
+    buf = io.StringIO()
+    profiling.enable(buf)
+    try:
+        assert app.run() == 0
+        qtbot.waitUntil(lambda: "first frame" in buf.getvalue(), timeout=3000)
+    finally:
+        profiling.disable()
+        for w in QApplication.topLevelWidgets():
+            if isinstance(w, MainWindow):
+                w.close()
+    phases = [line.split(" startup ")[1].split(" ")[0] for line in buf.getvalue().splitlines()]
+    assert phases[:3] == ["config", "logging", "gui"]
+    assert "window" in phases and phases[-1] == "first"
+    assert buf.getvalue().rstrip().endswith("MB")  # RSS on the first-frame line

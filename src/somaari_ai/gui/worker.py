@@ -60,7 +60,7 @@ class Worker(QRunnable):
         self.setAutoDelete(False)  # lifetime is owned by WorkerPool / Python references
         self.name = name
         self.signals = WorkerSignals()
-        self._fn = fn
+        self._fn: JobFn | None = fn
         self._cancel = threading.Event()
         self._on_cancel = on_cancel  # for jobs that block in something other than ctx.sleep()
 
@@ -73,8 +73,21 @@ class Worker(QRunnable):
     def is_cancelled(self) -> bool:
         return self._cancel.is_set()
 
+    def release(self) -> None:
+        """After `done` was delivered: drop the job and its signal connections.
+
+        Slots are usually lambdas that capture this worker, and PySide keeps them alive from
+        the C++ side where Python's GC can't see the cycle, so without this every finished
+        worker (and whatever its job captured) stayed in memory for the whole session.
+        """
+        self._fn = None
+        self._on_cancel = None
+        self.signals.deleteLater()  # its connections, and the lambdas they hold, go with it
+
     def run(self) -> None:
         try:
+            if self._fn is None:
+                raise RuntimeError(f"worker {self.name} was already run")
             result = self._fn(JobContext(self.signals, self._cancel))
         except Exception as e:
             log.exception("job %s failed", self.name)
@@ -103,9 +116,16 @@ class WorkerPool(QObject):
 
     def start(self, worker: Worker) -> Worker:
         self._active.add(worker)
-        worker.signals.done.connect(lambda: self._active.discard(worker))
-        self._pool.start(worker)
+        # Connected last, so it runs after the caller's own `done` slots.
+        worker.signals.done.connect(lambda: self._finished(worker))
+        # The bound method, not the QRunnable: PySide's start(runnable) keeps a reference to
+        # every runnable for the pool's lifetime; start(callable) lets it go after the run.
+        self._pool.start(worker.run)
         return worker
+
+    def _finished(self, worker: Worker) -> None:
+        self._active.discard(worker)
+        worker.release()
 
     def cancel_all(self) -> None:
         for worker in list(self._active):

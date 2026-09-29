@@ -597,6 +597,28 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 - 2026-09-29 — The window uses the same SVG via `QApplication.setWindowIcon` (Qt's SVG image plugin
   ships in PySide6-Essentials) so the panel/taskbar icon matches the menu.
 
+## Performance (Stage 12)
+
+- 2026-09-29 — `--profile` logs through the `somaari_ai.profile` logger (stderr and the app
+  log, both redacted) and prints only phase/step names, route labels and numbers, never the
+  typed text. When the flag is off every hook returns early. Startup times count from process
+  start (`/proc/self/stat`), so interpreter and import time are included. `/proc` is read with
+  fallbacks, so profiling.py works on other systems, just with less information.
+- 2026-09-29 — `WorkerPool.start` passes `worker.run` (a callable) to `QThreadPool`, not the
+  `Worker` runnable. PySide6 keeps a reference to every runnable given to `start()` for the
+  pool's lifetime, so every job and everything its closure captured leaked. After `done`,
+  `Worker.release()` drops the job and `deleteLater()`s its signals object; that breaks the
+  worker ↔ lambda-slot cycle, which runs through C++ where Python's GC can't see it. The pool's
+  own `done` slot is connected last, so the caller's slots still run first.
+- 2026-09-29 — The in-memory Up/Down recall is capped at `history.max_commands` like the saved
+  file (at least one entry, even when set to 0).
+- 2026-09-29 — Startup was left alone: the median is under 2 s cold and warm, and ~450 ms of the
+  remaining time is X/xfwm4 mapping the window, with the app idle (see docs/PERFORMANCE.md).
+- 2026-09-29 — `scripts/perf_bench.py` uses throwaway XDG dirs, never approves a confirmation,
+  and makes network calls only in its `ai` mode. For "cold" start it evicts the app's files with
+  `posix_fadvise(DONTNEED)` instead of `drop_caches`, because no sudo is allowed in project
+  scripts.
+
 ## Deferred
 
 - Live Jev status beyond "last call" (no pinging by design).
@@ -621,3 +643,7 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   leave no free model — needs a live check); a per-request "explain this proposal" action; pinning a Claude snapshot id.
 - Install (from Stage 11): installing the icon into the hicolor theme; a `--system` / multi-user
   install; pip-installing from a wheel instead of editable; auto-upgrade on `git pull`.
+- Performance (from Stage 12): the detector treats a leading `env` as a wrapper, so `env | wc -l`
+  or a bare `env` goes to Jev instead of running (seen while benchmarking; routing, not speed).
+  Also out of scope: trimming glibc malloc arenas after large output, and a startup splash
+  (not needed at ~1 s).

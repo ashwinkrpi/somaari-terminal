@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from somaari_ai import __version__, completion, openers, router, security
+from somaari_ai import __version__, completion, openers, profiling, router, security
 from somaari_ai.ai.generator import (
     BAD_PROPOSAL_MESSAGE,
     NO_GENERATOR_MESSAGE,
@@ -144,6 +144,7 @@ class MainWindow(QMainWindow):
         self.session = Session.create()
         self._job: Worker | None = None
         self._job_command = ""
+        self._timing: profiling.InputTimer | None = None  # --profile: the line being handled
         self.pool = WorkerPool(parent=self)
         self.apps = openers.AppRegistry.from_config(self._config.applications)
         # Read the .desktop files off the GUI thread so the first `open X` stays fast.
@@ -225,6 +226,7 @@ class MainWindow(QMainWindow):
         self.input.edit_requested.connect(self.edit_proposal)
         self.input.choice_selected.connect(self.choose_number)
         self.input.tab_pressed.connect(self.complete_input)
+        self.input.max_history = hist.max_commands
         self.input.set_history(self.command_history.load())  # small file, read once
         self.input.history_added.connect(self._save_command)
         self.run_button.clicked.connect(lambda: self.input.submit())
@@ -370,9 +372,11 @@ class MainWindow(QMainWindow):
             )
             self.input.setText(command)  # refuse, but keep what they typed
             return
+        self._timing = profiling.start_input()
         self._begin_turn(command)
         ctx = DetectContext.create(self.session.cwd, self.session.env, self._config, self.apps)
         outcome = router.route_local(command, self.session, self.input.history, ctx)
+        self._time_step("route")
         if outcome is None:
             self.route_with_ai(command.strip())
         elif outcome.builtin is not None:
@@ -381,6 +385,7 @@ class MainWindow(QMainWindow):
         elif outcome.decision is not None:
             self._note_route(outcome.decision.intent.value, outcome.decision.source)
             self._carry_out(outcome.decision, command)
+        self._finish_timing()
 
     def _carry_out(self, decision: RouteDecision, typed: str) -> None:
         if decision.intent is Intent.SHELL:
@@ -430,10 +435,12 @@ class MainWindow(QMainWindow):
         self._job_command = text
         self.set_run_state(RunState.ROUTING)
         self.pool.start(worker)
+        self._time_step("routing shown")
 
     def _on_ai_routed(
         self, outcome: router.RouteOutcome, generator_ok: bool = True, text: str = ""
     ) -> None:
+        self._time_step("jev")
         if outcome.kind is router.OutcomeKind.UNAVAILABLE:
             self._note_route("unavailable", "user")
             off = outcome.error_kind in ("disabled", "cloud off")
@@ -641,6 +648,7 @@ class MainWindow(QMainWindow):
         self._job_command = text
         self.set_run_state(RunState.THINKING)
         self.pool.start(worker)
+        self._time_step("thinking shown")
 
     def generate_command(self, text: str, ai: AiRoute | None) -> None:
         """Ask the generator for one command (worker pool); then the normal policy path."""
@@ -662,6 +670,7 @@ class MainWindow(QMainWindow):
     def _on_proposal(
         self, result: Proposal | GeneratorError, ai: AiRoute | None, text: str = ""
     ) -> None:
+        self._time_step("proposal")
         if isinstance(result, GeneratorError):
             self._show_generator_error(result, text)
             return
@@ -739,6 +748,7 @@ class MainWindow(QMainWindow):
     def _on_answer_output(self, worker: Worker, text: str, kind: str) -> None:
         if worker is not self._job:
             return  # stopped: drop anything still in flight
+        self._time_step("first token" if kind == OutputKind.AI else "answer header")
         if kind == OutputKind.AI:
             self.output.feed(text, OutputKind.AI)
             return
@@ -772,6 +782,7 @@ class MainWindow(QMainWindow):
             self.session.cwd, self.session.env, self._config.security
         )
         result = security.validate(command, origin, ctx, ai_risk_hint=ai_risk_hint)
+        self._time_step("policy")
         self._note_command(command)
         if result.verdict is security.Verdict.ALLOW:
             self._dispatch(result)
@@ -783,6 +794,7 @@ class MainWindow(QMainWindow):
         dialog.finished.connect(lambda code: self._on_confirm_finished(dialog, code))
         self.confirm_dialog = dialog
         dialog.open()
+        self._time_step("confirm shown")
 
     def _on_confirm_finished(self, dialog: ConfirmDialog, code: int) -> None:
         self.confirm_dialog = None
@@ -796,6 +808,7 @@ class MainWindow(QMainWindow):
                 self.output.append_line("cancelled — nothing was run", OutputKind.SYSTEM)
                 self.input.setText(result.command)  # keep it so it can be edited
         self.input.setFocus()
+        self._finish_timing()
 
     def _dispatch(self, result: security.ValidationResult) -> None:
         """Run a command the policy allowed or the user approved."""
@@ -839,6 +852,7 @@ class MainWindow(QMainWindow):
             note = f"searching {cfg.search.engine}: {decision.search_query}"
         else:
             raise openers.OpenerError(f"can't open {decision.intent.value} yet")
+        self._time_step("launched")
         self.output.append_line(note, OutputKind.SYSTEM)
 
     def _run_builtin(self, command: str) -> bool:
@@ -878,6 +892,7 @@ class MainWindow(QMainWindow):
         except ExecutorError as e:
             self.output.append_line(str(e), OutputKind.STDERR)
             return
+        self._time_step("handed off")
         self._note(f"opened in {term.handoff_terminal}")
         why = "it may ask for a password" if reason == "sudo" else "it is full-screen/interactive"
         where = display_path(self.session.cwd, Path.home())
@@ -920,8 +935,10 @@ class MainWindow(QMainWindow):
         self._job_command = command
         self.set_run_state(RunState.RUNNING)
         self.pool.start(worker)
+        self._time_step("job started")
 
     def _on_job_output(self, text: str, kind: str) -> None:
+        self._time_step("first output")
         if kind == OutputKind.SYSTEM:  # the footer
             self.output.end_stream()
             self.output.append_line(text, OutputKind.SYSTEM)
@@ -940,6 +957,7 @@ class MainWindow(QMainWindow):
         self._job = None
         self._job_command = ""
         self.set_run_state(RunState.IDLE)
+        self._finish_timing()
 
     def _on_stop(self) -> None:
         if self._job is None:
@@ -953,6 +971,8 @@ class MainWindow(QMainWindow):
             self.output.end_stream()
             self.set_run_state(RunState.IDLE)
             self.output.append_line("cancelled — AI lookup abandoned", OutputKind.SYSTEM)
+            self._time_step("stopped")
+            self._finish_timing()
         elif self.run_state is RunState.RUNNING:
             self.set_run_state(RunState.STOPPING)
             self._job.cancel()
@@ -1024,6 +1044,20 @@ class MainWindow(QMainWindow):
         for client in [self.jev, self.generator, *self._retired]:
             client.close()
         super().closeEvent(event)
+
+    # --- --profile timings -------------------------------------------------------------------
+
+    def _time_step(self, name: str) -> None:
+        if self._timing is not None:
+            self._timing.step(name)
+
+    def _finish_timing(self) -> None:
+        """Log the line's timings once nothing is left running or waiting on a dialog."""
+        if self._timing is None or self._job is not None or self.confirm_dialog is not None:
+            return
+        turn = self.turns.current
+        self._timing.finish(f"{turn.route}/{turn.source}" if turn is not None else "?")
+        self._timing = None
 
     # --- history ---------------------------------------------------------------------------
 

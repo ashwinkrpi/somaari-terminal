@@ -39,10 +39,20 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="somaari-ai", description="Smart terminal for the Pi.")
     parser.add_argument("--check", action="store_true", help="print resolved paths and exit")
     parser.add_argument("--version", action="version", version=f"somaari-ai {__version__}")
+    parser.add_argument(
+        "--profile",
+        action="store_true",
+        help="log startup phases and per-input timings (ms) and memory to stderr and the app log",
+    )
     args = parser.parse_args(argv)
 
     if args.check:
         return _check()
+    if args.profile:
+        from somaari_ai import profiling
+
+        profiling.enable()
+        profiling.phase("main")
     from somaari_ai.app import run
 
     return run()

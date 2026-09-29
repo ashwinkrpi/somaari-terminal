@@ -33,7 +33,8 @@ cd somaari-ai
   pointing at this checkout's `run.sh`.
 
 Run it from the XFCE menu, or `./run.sh` (arguments pass through: `./run.sh --check` prints the
-resolved paths). From SSH: `DISPLAY=:0 ./run.sh`.
+resolved paths; `./run.sh --profile` prints startup and per-command timings, see
+docs/PERFORMANCE.md). From SSH: `DISPLAY=:0 ./run.sh`.
 
 API keys go in `.env` in the checkout (or `~/.config/somaari-ai/.env`); all are optional:
 

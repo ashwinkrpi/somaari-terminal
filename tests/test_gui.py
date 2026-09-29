@@ -1470,3 +1470,97 @@ def test_tab_result_dropped_if_input_changed(qtbot, window, isolated_home):
         6,
     )
     assert window.input.text() == "cat zeb"
+
+
+# --- Stage 12: bounded recall, --profile timings ---------------------------------------------
+
+
+def test_recall_is_capped_in_memory(qtbot):
+    from somaari_ai.gui.terminal_view import CommandInput
+
+    box = CommandInput()
+    qtbot.addWidget(box)
+    box.max_history = 3
+    box.set_history(["a", "b", "c", "d", "e"])
+    assert box.history == ["c", "d", "e"]
+    for cmd in ("f", "g"):
+        box.add_history(cmd)
+    assert box.history == ["e", "f", "g"]
+    box.max_history = 0  # config allows 0 (nothing saved); recall still keeps the last line
+    box.add_history("h")
+    assert box.history == ["h"]
+
+
+def test_window_uses_max_commands_for_recall(qtbot, isolated_home):
+    win = MainWindow(AppConfig.model_validate({"history": {"max_commands": 7}}))
+    qtbot.addWidget(win)
+    assert win.input.max_history == 7
+
+
+@pytest.fixture
+def profile_out():
+    import io
+
+    from somaari_ai import profiling
+
+    buf = io.StringIO()
+    profiling.enable(buf)
+    yield buf
+    profiling.disable()
+
+
+def input_lines(buf):
+    return [line for line in buf.getvalue().splitlines() if " input #" in line]
+
+
+def test_profile_times_each_input_without_its_text(qtbot, window, profile_out, launches):
+    run_command(qtbot, window, "help")
+    run_command(qtbot, window, "echo secret-word")
+    route(qtbot, window, "https://example.org")
+    builtin, shell, url = input_lines(profile_out)
+    assert "input #1 builtin/user: · route " in builtin
+    assert "input #2 shell/user: · route " in shell
+    for step in ("policy", "job started", "first output", "done"):
+        assert f" · {step} " in shell
+    assert "input #3 url/detector:" in url and " · launched " in url
+    assert "secret-word" not in profile_out.getvalue() and "example.org" not in url
+
+
+def test_profile_times_ai_steps(qtbot, window, jev, gen, profile_out):
+    jev.result = decision("shell_request", 0.95, risk=0.05)
+    gen["openrouter"].replies = [proposal_json("echo hi", "Prints hi.")]
+    route(qtbot, window, "say hi")
+    (line,) = input_lines(profile_out)
+    steps = ("route", "routing shown", "jev", "thinking shown", "proposal", "policy", "done")
+    positions = [line.index(f" · {s} ") for s in steps]
+    assert positions == sorted(positions)
+    assert line.startswith("profile: input #1 shell_request/jev:")
+
+
+def test_profile_waits_for_the_confirm_dialog(qtbot, window, profile_out):
+    type_command(qtbot, window, "rm -r somewhere")
+    qtbot.waitUntil(lambda: window.confirm_dialog is not None, timeout=3000)
+    assert input_lines(profile_out) == []  # still waiting on the user
+    window.confirm_dialog.reject()
+    qtbot.waitUntil(lambda: bool(input_lines(profile_out)), timeout=3000)
+    assert " · confirm shown " in input_lines(profile_out)[0]
+
+
+def test_stop_ends_an_ai_timing(qtbot, window, jev, profile_out):
+    release = threading.Event()
+
+    class Slow(FakeClassifier):
+        def classify(self, state):
+            release.wait(5)
+            return super().classify(state)
+
+    window.jev = Slow(decision("web_search", 0.93))
+    type_command(qtbot, window, "find Raspberry Pi Python tutorials")
+    assert window.run_state is RunState.ROUTING
+    type_command(qtbot, window, "echo too-soon")  # refused while busy: not timed
+    window.stop_requested.emit()
+    (line,) = input_lines(profile_out)
+    assert line.startswith("profile: input #1 ") and " · stopped " in line
+    release.set()
+    qtbot.wait(200)  # the abandoned lookup finishing late adds nothing
+    assert len(input_lines(profile_out)) == 1

@@ -90,3 +90,38 @@ def test_shutdown_waits_for_jobs(qtbot):
     pool = WorkerPool()
     pool.start(Worker(sleepy_job))
     assert pool.shutdown(2000) is True
+
+
+def test_finished_workers_are_freed(qtbot, pool):
+    """Neither the pool nor the lambdas connected to a worker keep it (and what its job
+    captured) alive after `done`: that leaked every command's runner and turn (Stage 12)."""
+    import gc
+    import weakref
+
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    class Payload:  # stands in for what a job closure captures (runner, env, turn)
+        pass
+
+    payload = Payload()
+    worker = Worker(lambda ctx, p=payload: 1)
+    worker.signals.done.connect(lambda w=worker: w.name)  # captures the worker, as the app's do
+    refs = weakref.ref(worker), weakref.ref(payload)
+    with qtbot.waitSignal(worker.signals.done, timeout=2000):
+        pool.start(worker)
+    del worker, payload
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+    gc.collect()
+    assert pool.active_count == 0
+    assert refs[0]() is None and refs[1]() is None
+
+
+def test_release_happens_after_the_callers_done_slots(qtbot, pool):
+    worker = Worker(lambda ctx: 5)
+    seen = []
+    worker.signals.finished.connect(seen.append)
+    worker.signals.done.connect(lambda: seen.append(worker._fn is not None))
+    with qtbot.waitSignal(worker.signals.done, timeout=2000):
+        pool.start(worker)
+    assert seen == [5, True]
+    assert worker._fn is None
