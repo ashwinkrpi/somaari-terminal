@@ -80,6 +80,10 @@ class ProviderError(Exception):
         self.kind = kind
 
 
+# Cloud provider → its key's environment variable (keys only ever come from .env).
+CLOUD_KEYS = {"openrouter": "OPENROUTER_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+
+
 def cloud_available(cfg: AppConfig, key_env: str) -> tuple[bool, str]:
     if not cfg.privacy.allow_cloud:
         return False, "cloud off"
@@ -348,6 +352,26 @@ class Generator:
                 return True, name
             reasons.append(f"{name}: {reason}")
         return False, "; ".join(reasons) or "no providers configured"
+
+    def ollama_status(self) -> tuple[bool, str] | None:
+        """None when Ollama is off (never contacted); else its cached health probe (≤1/min).
+
+        Blocking (a local HTTP probe, 1 s timeout): call from the worker pool.
+        """
+        if not self._cfg.ollama.enabled:
+            return None
+        provider = self._provider("ollama")
+        return provider.available() if provider is not None else (False, "not configured")
+
+    def cloud_ready(self) -> bool:
+        """A cloud provider in the chain has its key and cloud use is allowed. No network."""
+        for name in self.chain():
+            if name == "ollama":
+                continue
+            key = CLOUD_KEYS.get(name)
+            if key and cloud_available(self._cfg, key)[0]:
+                return True
+        return False
 
     def generate_command(self, ctx: GenContext, cancel: threading.Event | None = None) -> Proposal:
         """One proposal from the first provider that gives a valid answer. Raises GeneratorError."""

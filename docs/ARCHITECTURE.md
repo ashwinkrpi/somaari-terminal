@@ -43,6 +43,35 @@ Read this when working on routing, security, AI or the executor. Update it as th
   output block. `context.recent_paths()` feeds listed/opened paths into `candidates.gather()`
   first (source `history`, labelled), so "open the main one" after "show the python files" picks
   a real listed file. Raw output never goes into AI context.
+- **UX (Stage 10):** `router.decision_lines()` = the grey `[AI] intent: … · 93%` block with
+  indented `query:` / `target:` / `may change system state` lines (`ui.show_decisions`; false = one
+  line, `[AI] web search 93% → query`); the command itself is always shown by the proposal line.
+  Choosers are clickable lines + number keys (1–9 on an empty input, `CommandInput.choice_count`):
+  target chooser (`choose:<serial>:<id>`), low-confidence chooser (`router.chooser_options()`:
+  Have AI write the command / Web search / Open file… / Launch <app> / Ask AI / Open URL / Run as
+  shell command, ranked by Jev's probabilities, Cancel last; URL/app only if the text names one,
+  AI options only with a generator) and the no-generator chooser, both `act:<serial>:<action>`.
+  A chooser acts only on its own options and expires when used or at the next request. "Run as
+  shell" is exactly the typed text, user origin, through security.validate; "Open file…" is a
+  QFileDialog in the cwd → `open_path`. Messages: errors red (STDERR: router errors, blocked,
+  opener errors), degraded-but-usable amber (WARNING: AI routing unavailable, No AI generator
+  available, AI generator unavailable/Ollama not running, busy), notes grey (SYSTEM).
+- **Status bar (Stage 10):** run state · `AI: Jev …` · `Generator: ready | none available |
+  failed | <provider> · <model>` (who answered last) · `Ollama: off | ok | not running` · cwd.
+  Updated from what AI calls already return — cloud services are never pinged. Only Ollama, when
+  enabled, is probed (`Generator.ollama_status()`, cached 60 s) on the worker pool: when the window
+  is shown, then by a 60 s QTimer that runs only while it is visible; `ollama.enabled: false` →
+  "Ollama: off", never contacted.
+- **Settings (Stage 10):** `gui/settings_dialog.py` edits ui, jev.enabled, thresholds, generator
+  providers/models, ollama, privacy, search engine, browser, handoff terminal →
+  `config.save_user_settings()` (validates the merged config first, writes only non-default values
+  to `~/.config/somaari-ai/config.yaml`, keeps other user keys) → `MainWindow.apply_config()`
+  rebuilds the Jev/generator clients (old ones closed at exit). Keys are never shown or edited.
+- **Tab completion (Stage 10, `completion.py`):** word before the cursor; command position →
+  PATH executables (cached per PATH, refreshed on dir mtime) + builtins, else files/folders
+  (cwd-relative, `~`, hidden only after `.`); one match completes (`/` or space; escaped or inside
+  the open quote), several extend to the common prefix or are listed. Runs on the worker pool; the
+  result is dropped if the input changed meanwhile.
 - **Keys:** `envfile.load_api_keys()` (app start only) copies just TYPESAFE/ANTHROPIC/OPENROUTER
   keys from the repo `.env` or `~/.config/somaari-ai/.env`; session env strips them from children.
 - **Generator (Stage 8, `ai/generator.py`):** a confident shell_request / ask_ai goes to the

@@ -6,7 +6,10 @@ get_config() is the only accessor the rest of the app uses; nothing else reads Y
 from __future__ import annotations
 
 import functools
+import os
 import re
+import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -87,6 +90,13 @@ class TerminalConfig(_Section):
     )
     scrollback_lines: int = Field(default=5000, ge=100)
     stop_grace_s: float = Field(default=2.0, gt=0)
+
+    @field_validator("shell", "handoff_terminal")
+    @classmethod
+    def _non_empty(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("must not be empty")
+        return v.strip()
 
 
 class BrowserConfig(_Section):
@@ -303,6 +313,21 @@ class OllamaConfig(_Section):
     model: str = "qwen2.5-coder:3b"
     timeout_s: float = Field(default=60.0, gt=0)
 
+    @field_validator("host")
+    @classmethod
+    def _host_http(cls, v: str) -> str:
+        v = v.strip()
+        if not v.startswith(("http://", "https://")):
+            raise ValueError("ollama.host must be an http(s) URL, e.g. http://localhost:11434")
+        return v
+
+    @field_validator("model")
+    @classmethod
+    def _model_non_empty(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("ollama.model must not be empty")
+        return v.strip()
+
 
 class PrivacyConfig(_Section):
     allow_cloud: bool = True
@@ -338,6 +363,8 @@ class UiConfig(_Section):
     font_family: str = "Monospace"
     font_size: int = Field(default=11, ge=6, le=48)
     theme: Literal["dark", "light"] = "dark"
+    show_decisions: bool = True  # full [AI] block (intent, %, query/target); false = one line
+    timestamps: bool = False  # [HH:MM:SS] before each echoed command line
 
 
 class AppConfig(_Section):
@@ -437,3 +464,82 @@ def load_config(default_path: Path | None = None, user_path: Path | None = None)
 def get_config() -> AppConfig:
     """The app-wide config, loaded once. Call get_config.cache_clear() to reload."""
     return load_config()
+
+
+USER_FILE_HEADER = (
+    "# somaari-ai user settings: overrides config/default.yaml (nested sections merge).\n"
+    "# The settings dialog rewrites this file; comments here are not kept.\n"
+)
+
+
+def _get_path(data: Mapping[str, Any], parts: list[str]) -> Any:
+    for part in parts:
+        if not isinstance(data, Mapping) or part not in data:
+            return None
+        data = data[part]
+    return data
+
+
+def _set_path(data: dict[str, Any], parts: list[str], value: Any) -> None:
+    for part in parts[:-1]:
+        child = data.get(part)
+        if not isinstance(child, dict):
+            child = data[part] = {}
+        data = child
+    data[parts[-1]] = value
+
+
+def _drop_path(data: dict[str, Any], parts: list[str]) -> None:
+    """Remove a dotted key and any mapping it leaves empty."""
+    if len(parts) == 1:
+        data.pop(parts[0], None)
+        return
+    child = data.get(parts[0])
+    if isinstance(child, dict):
+        _drop_path(child, parts[1:])
+        if not child:
+            data.pop(parts[0])
+
+
+def save_user_settings(
+    changes: Mapping[str, Any], default_path: Path | None = None, user_path: Path | None = None
+) -> AppConfig:
+    """Apply dotted-key settings (`ui.timestamps`: True) to the user's config.yaml.
+
+    A value equal to the default is removed from the user file rather than written, so the file
+    only holds real overrides. The merged result is validated first: on ConfigError nothing is
+    written. Other keys in the user file are kept. Returns the new config and clears
+    get_config()'s cache.
+    """
+    paths = app_paths()
+    default_path = default_path or paths.default_config
+    user_path = user_path or paths.config_file
+    base = _read_yaml(default_path) if default_path.is_file() else {}
+    overlay = _read_yaml(user_path) if user_path.is_file() else {}
+    try:
+        defaults = AppConfig.model_validate(base).model_dump()
+    except ValidationError as e:
+        raise ConfigError(f"invalid config ({default_path}):\n{_format_errors(e)}") from e
+    for key, value in changes.items():
+        parts = key.split(".")
+        if value == _get_path(defaults, parts):
+            _drop_path(overlay, parts)
+        else:
+            _set_path(overlay, parts, value)
+    try:
+        cfg = AppConfig.model_validate(_deep_merge(base, overlay))
+    except ValidationError as e:
+        raise ConfigError(f"invalid settings:\n{_format_errors(e)}") from e
+
+    text = USER_FILE_HEADER + (yaml.safe_dump(overlay, sort_keys=False) if overlay else "")
+    user_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=user_path.parent, prefix=".config-", suffix=".yaml")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, user_path)
+    except OSError as e:
+        Path(tmp).unlink(missing_ok=True)
+        raise ConfigError(f"cannot write {user_path}: {e.strerror}") from e
+    get_config.cache_clear()
+    return cfg

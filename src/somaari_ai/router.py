@@ -55,7 +55,8 @@ UNSURE_MESSAGE = "I couldn't confidently work out what you want."
 NO_CANDIDATES_MESSAGE = (
     "Nothing here matches — type a path, or `cd` to the right folder and try again."
 )
-CHOOSE_TARGET_MESSAGE = "I couldn't tell which one you mean — click one:"
+CHOOSE_TARGET_MESSAGE = "I couldn't tell which one you mean — click one or press its number:"
+CHOOSE_ACTION_MESSAGE = "Did you mean — click one or press its number:"
 MAX_CHOICES = 5
 
 # Jev intents that need the generator (an LLM) to be carried out.
@@ -350,33 +351,96 @@ def route(
 # --- display -----------------------------------------------------------------------------------
 
 
-def format_decision(ai: AiRoute) -> str:
-    line = f"[AI] intent: {ai.jev_intent} · confidence {ai.confidence:.2f}"
-    if ai.destructive_risk >= DESTRUCTIVE_RISK_THRESHOLD:
-        line += f" · may change system state ({ai.destructive_risk:.2f})"
-    return line
+def pct(p: float) -> str:
+    return f"{p:.0%}"
 
 
-def format_target(outcome: RouteOutcome) -> str:
-    """`[AI] target: README.md — ~/code/x · yesterday · confidence 0.97`."""
-    if outcome.target is None:
-        return ""
-    return f"[AI] target: {outcome.target_label} · confidence {outcome.target.confidence:.2f}"
+def decision_lines(
+    ai: AiRoute, outcome: RouteOutcome | None = None, full: bool = True
+) -> list[str]:
+    """The grey [AI] block (ui.show_decisions) or, with full=False, a single line.
 
-
-def format_choices(ai: AiRoute, limit: int = 3, generator_ok: bool = True) -> str:
-    """Plain-text chooser: the likeliest options (Stage 10 makes these clickable).
-
-    Without a generator, "run a command" and "ask AI" aren't offered.
+    Full:  `[AI] intent: web_search · 93%` then indented `query: …` / `target: …` lines and a
+    `may change system state` line. Compact: `[AI] web search 93% → pi tutorials`. The command
+    itself is shown by the proposal line, in both modes.
     """
-    skip = {"unknown"} if generator_ok else {"unknown", *GENERATOR_INTENTS}
-    options = [(label, p) for label, p in ai.alternatives if label not in skip][:limit]
-    if not options:
-        return "Try a shell command, a path, a URL or `search …`."
-    parts = [
-        f"{i}) {CHOICE_LABELS.get(label, label)} {p:.0%}" for i, (label, p) in enumerate(options, 1)
-    ]
-    return "Did you mean: " + " · ".join(parts)
+    details: list[tuple[str, str]] = []
+    decision = outcome.decision if outcome is not None else None
+    if decision is not None and decision.search_query:
+        details.append(("query", decision.search_query))
+    if outcome is not None and outcome.target is not None and outcome.target_label:
+        details.append(("target", f"{outcome.target_label} · {pct(outcome.target.confidence)}"))
+    risky = ai.destructive_risk >= DESTRUCTIVE_RISK_THRESHOLD
+    unsure = "" if ai.gate is Gate.ACT else " · not sure"
+    if not full:
+        line = f"[AI] {CHOICE_LABELS.get(ai.jev_intent, ai.jev_intent)} {pct(ai.confidence)}"
+        if details:
+            line += " → " + details[0][1]
+        if risky:
+            line += " · may change system state"
+        return [line + unsure]
+    lines = [f"[AI] intent: {ai.jev_intent} · {pct(ai.confidence)}{unsure}"]
+    lines += [f"     {label}: {value}" for label, value in details]
+    if risky:
+        lines.append(f"     may change system state · {pct(ai.destructive_risk)}")
+    return lines
+
+
+# --- low-confidence chooser ----------------------------------------------------------------------
+
+# Chooser action → the Jev intent whose probability ranks it (None: not a Jev intent).
+CHOOSER_INTENT: dict[str, str | None] = {
+    "generate": "shell_request",
+    "search": "web_search",
+    "file": "open_file",
+    "app": "open_application",
+    "ask": "ask_ai",
+    "url": None,
+    "shell": None,
+}
+
+
+@dataclass(frozen=True)
+class ChooserOption:
+    action: str  # shell | generate | search | file | url | app | ask | cancel
+    label: str
+    arg: str = ""  # the URL or app name for url/app
+
+
+def chooser_options(
+    ai: AiRoute | None,
+    url: str | None = None,
+    app: str | None = None,
+    generator_ok: bool = True,
+) -> list[ChooserOption]:
+    """The clickable low-confidence chooser (Part E): options ranked by Jev's probabilities.
+
+    Open URL / Launch app only appear when the text names a URL / an installed app; the AI
+    options only when a generator is available. "Run as shell" runs exactly what was typed
+    (user origin, policy-checked). Cancel is always last.
+    """
+    probs = dict(ai.alternatives) if ai is not None else {}
+    options: list[tuple[float, ChooserOption]] = []
+
+    def add(action: str, label: str, arg: str = "") -> None:
+        intent = CHOOSER_INTENT[action]
+        p = probs.get(intent, 0.0) if intent else -1.0
+        text = f"{label} ({pct(p)})" if intent and intent in probs else label
+        options.append((p, ChooserOption(action, text, arg)))
+
+    if generator_ok:
+        add("generate", "Have AI write the command")
+    add("search", "Web search")
+    add("file", "Open file…")
+    if app:
+        add("app", f"Launch {app}", app)
+    if generator_ok:
+        add("ask", "Ask AI")
+    if url:
+        add("url", f"Open URL {url}", url)
+    add("shell", "Run as shell command")
+    ranked = [o for _, o in sorted(options, key=lambda po: -po[0])]  # stable: ties keep order
+    return [*ranked, ChooserOption("cancel", "Cancel")]
 
 
 def format_proposal(p: Proposal) -> str:
