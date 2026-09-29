@@ -313,7 +313,7 @@ class TerminalView(QPlainTextEdit):
 
 
 class CommandInput(QLineEdit):
-    """Single-line input with terminal keys and in-memory command history."""
+    """Single-line input with terminal keys and command recall (saved by the window)."""
 
     submitted = Signal(str)
     stop_requested = Signal()
@@ -322,6 +322,7 @@ class CommandInput(QLineEdit):
     eof_requested = Signal()
     tab_pressed = Signal()
     edit_requested = Signal()  # Alt+E: put the last AI proposal into the input
+    history_added = Signal(str)  # a command was added to recall (for saving)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -333,9 +334,16 @@ class CommandInput(QLineEdit):
     def history(self) -> list[str]:
         return list(self._history)
 
+    def set_history(self, entries: list[str]) -> None:
+        """Replace recall with saved entries (oldest first), e.g. from history.CommandHistory."""
+        self._history = [e for e in entries if e.strip()]
+        self._index = len(self._history)
+        self._draft = ""
+
     def add_history(self, command: str) -> None:
         if command.strip() and (not self._history or self._history[-1] != command):
             self._history.append(command)
+            self.history_added.emit(command)
         self._index = len(self._history)
         self._draft = ""
 

@@ -12,7 +12,7 @@ Read this when working on routing, security, AI or the executor. Update it as th
   unknown) + a destructive-risk Noul in ONE request. Questions and threshold defaults live only in
   `ai/jev_questions.py` (config `router.act/ask_threshold` may override). State (`context.py`):
   `request`, `system.{os,desktop}`, `current_folder` (name only unless `privacy.share_paths`),
-  `installed_apps`. Gate: confidence ≥ act → act; ≥ ask → chooser; below → "not sure" + chooser.
+  `installed_apps`, and `recent_turns` when there are any (Stage 9). Gate: confidence ≥ act → act; ≥ ask → chooser; below → "not sure" + chooser.
   Every answer is shown as `[AI] intent: … · confidence …`; at "act", web_search (query:
   detector's prefix extractor, else raw text) and help run directly, open_* go to target
   resolution and shell_request/ask_ai to the generator. A Jev answer never becomes a shell
@@ -33,6 +33,16 @@ Read this when working on routing, security, AI or the executor. Update it as th
   still refuses executables). Otherwise the top ≤5 go to a clickable chooser in the output
   (`TerminalView.append_link`, href `choose:<serial>:<id>`); a click resolves only ids in the
   current chooser's map, and each new request expires it. Jev can never invent a path.
+- **History and context (Stage 9):** each submitted line is a `history.Turn` (redacted input,
+  route, command run, `ResultSummary`: exit code, first/last 3 output lines, files the output
+  listed, things opened). `TurnHistory` is an in-memory ring (`history.max_turns`); finished turns
+  go to `history/turns.jsonl` if `history.persist`; Up/Down recall goes to `history/commands`
+  (redacted) if `history.save_commands`. `context.recent_turns()` turns the last
+  `history.context_turns` into `RecentTurn` summaries trimmed to `history.context_chars` (privacy
+  switches apply); Jev state and generator JSON carry them as `recent_turns`, ask_ai after the
+  output block. `context.recent_paths()` feeds listed/opened paths into `candidates.gather()`
+  first (source `history`, labelled), so "open the main one" after "show the python files" picks
+  a real listed file. Raw output never goes into AI context.
 - **Keys:** `envfile.load_api_keys()` (app start only) copies just TYPESAFE/ANTHROPIC/OPENROUTER
   keys from the repo `.env` or `~/.config/somaari-ai/.env`; session env strips them from children.
 - **Generator (Stage 8, `ai/generator.py`):** a confident shell_request / ask_ai goes to the

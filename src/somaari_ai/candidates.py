@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -23,7 +24,7 @@ from somaari_ai.config import AppConfig
 from somaari_ai.openers import AppRegistry
 
 CandidateKind = Literal["file", "directory", "application"]
-CandidateSource = Literal["cwd", "recent", "known_dir", "bookmark", "app"]
+CandidateSource = Literal["history", "cwd", "recent", "known_dir", "bookmark", "app"]
 OPEN_INTENTS = ("open_file", "open_directory", "open_application")
 
 
@@ -38,6 +39,15 @@ class Candidate(BaseModel):
     app_name: str | None = None  # AppRegistry.find() name; applications
     source: CandidateSource
     mtime: float | None = None
+
+
+@dataclass(frozen=True)
+class RecentPath:
+    """A path an earlier turn listed or opened (context.recent_paths): offered first."""
+
+    path: str  # absolute
+    how: Literal["listed", "opened"]
+    turns_ago: int = 1
 
 
 # --- request hints -----------------------------------------------------------------------------
@@ -170,6 +180,7 @@ class _Item:
     mtime: float | None = None
     size: int | None = None
     bookmark: str | None = None
+    recent: str | None = None  # "listed by the previous request", …
 
 
 class _Budget:
@@ -245,8 +256,13 @@ def gather(
     apps: AppRegistry,
     now: float | None = None,
     clock: Callable[[], float] = time.monotonic,
+    recent: Sequence[RecentPath] = (),
 ) -> list[Candidate]:
-    """Candidates for an open_* intent, capped at candidates.max_candidates. Blocking I/O."""
+    """Candidates for an open_* intent, capped at candidates.max_candidates. Blocking I/O.
+
+    `recent` (files/folders earlier turns listed or opened) come first, labelled as such, so
+    "open the main one" after "show the python files" can pick from what was just shown.
+    """
     c, privacy = cfg.candidates, cfg.privacy
     now = time.time() if now is None else now
     if intent == "open_application":
@@ -270,6 +286,7 @@ def gather(
     scanner = _Scanner(roots, wants_hidden(text), _Budget(c.scan_time_s, clock))
     want_dirs = intent == "open_directory"
     cwd_cap = max(c.max_candidates * 2 // 3, 1)
+    recent_cap = max(c.max_candidates // 3, 1)
     items: list[_Item] = []
 
     def add(path: Path, is_dir: bool, st: os.stat_result, source, where, bookmark=None):
@@ -284,6 +301,30 @@ def gather(
                 bookmark=bookmark,
             )
         )
+
+    # 0. What recent turns listed or opened (still existing, of the wanted kind), newest first.
+    for r in recent[:recent_cap]:
+        path = Path(r.path)
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        is_dir = stat.S_ISDIR(st.st_mode)
+        if is_dir != want_dirs or (path.name.startswith(".") and not scanner.hidden):
+            continue
+        items.append(
+            _Item(
+                kind="directory" if is_dir else "file",
+                path=path,
+                source="history",
+                where=_recent_where(path.parent, cwd, privacy.share_paths),
+                mtime=st.st_mtime,
+                size=None if is_dir else st.st_size,
+                recent=recent_note(r),
+            )
+        )
+    if items:
+        items = _filter_types_items(items, text, want_dirs)
 
     # 1. The current folder (depth 1–2), by name.
     cwd_entries = [e for e in scanner.entries(cwd, c.cwd_depth) if e[1] == want_dirs]
@@ -329,6 +370,24 @@ def gather(
                     add(path, True, st, "known_dir", where)
 
     return _to_candidates(_dedupe(items), c.max_candidates, now, home, privacy)
+
+
+def _recent_where(directory: Path, cwd: Path, share_paths: bool) -> str:
+    if share_paths or directory.is_relative_to(cwd):
+        return _where(directory, "current folder", cwd, share_paths)
+    return directory.name or "/"  # a folder name only, like the current folder label
+
+
+def recent_note(r: RecentPath) -> str:
+    when = "the previous request" if r.turns_ago <= 1 else f"a request {r.turns_ago} turns ago"
+    return f"{r.how} by {when}"
+
+
+def _filter_types_items(items: list[_Item], text: str, want_dirs: bool) -> list[_Item]:
+    exts = requested_extensions(text) if not want_dirs else set()
+    if not exts:
+        return items
+    return [i for i in items if i.path.suffix.lower() in exts]
 
 
 def _add_dir(add, path: Path, source, where: str, home: Path, share_paths: bool, bookmark=None):
@@ -378,6 +437,8 @@ def _to_candidates(
         if item.mtime is not None:
             parts.append(f"modified {relative_time(item.mtime, now)}")
         parts.append(f'bookmark "{item.bookmark}"' if item.bookmark else f"in {item.where}")
+        if item.recent:
+            parts.append(item.recent)
         details = ", ".join(parts)
         label = f"{name} — {details}" if privacy.share_filenames else details
         age = f" · {relative_time(item.mtime, now)}" if item.mtime is not None else ""

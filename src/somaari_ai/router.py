@@ -37,10 +37,11 @@ from somaari_ai.ai.jev_questions import (
     thresholds,
 )
 from somaari_ai.builtins import BuiltinResult, run_builtin
-from somaari_ai.candidates import OPEN_INTENTS, Candidate, gather
+from somaari_ai.candidates import OPEN_INTENTS, Candidate, RecentPath, gather
 from somaari_ai.config import AppConfig
-from somaari_ai.context import build_jev_state, build_target_state
+from somaari_ai.context import build_jev_state, build_target_state, recent_paths, recent_turns
 from somaari_ai.detector import DetectContext, detect, search_query
+from somaari_ai.history import Turn
 from somaari_ai.models import AiRoute, Gate, Intent, RouteDecision
 from somaari_ai.openers import AppRegistry
 from somaari_ai.session import Session
@@ -126,8 +127,15 @@ class Classifier(Protocol):
 Gatherer = Callable[[str, str], list[Candidate]]
 
 
-def make_gatherer(cwd, env: Mapping[str, str], cfg: AppConfig, apps: AppRegistry) -> Gatherer:
-    return lambda intent, text: gather(intent, text, cwd, env, cfg, apps)
+def make_gatherer(
+    cwd,
+    env: Mapping[str, str],
+    cfg: AppConfig,
+    apps: AppRegistry,
+    recent: Sequence[RecentPath] = (),
+) -> Gatherer:
+    """`recent`: paths earlier turns listed or opened (context.recent_paths), offered first."""
+    return lambda intent, text: gather(intent, text, cwd, env, cfg, apps, recent=recent)
 
 
 # --- local (GUI thread) ------------------------------------------------------------------------
@@ -263,8 +271,11 @@ def resolve_target(
         return RouteOutcome(OutcomeKind.AI, ai=ai, note=NO_CANDIDATES_MESSAGE)
     by_id = {c.id: c for c in found}
     folder = state.get("current_folder", "") if isinstance(state, Mapping) else ""
+    turns = state.get("recent_turns", []) if isinstance(state, Mapping) else []
+    earlier = [t["request"] for t in turns if isinstance(t, Mapping) and t.get("request")]
     try:
-        target = client.resolve_target(build_target_state(text, folder, found), list(by_id))
+        target_state = build_target_state(text, folder, found, earlier)
+        target = client.resolve_target(target_state, list(by_id))
     except JevError as e:
         return _failure(text, e, "target")
 
@@ -318,8 +329,12 @@ def route(
     client: Classifier,
     history: Sequence[str] = (),
     env: Mapping[str, str] | None = None,
+    turns: Sequence[Turn] = (),
 ) -> RouteOutcome:
-    """Full chain, blocking. The GUI calls the two halves itself so Jev runs on a worker."""
+    """Full chain, blocking. The GUI calls the two halves itself so Jev runs on a worker.
+
+    `turns`: earlier turns of this session (history.py), oldest first, current one excluded.
+    """
     ctx = DetectContext.create(session.cwd, session.env, cfg, apps)
     local = route_local(text, session, history, ctx)
     if local is not None:
@@ -327,8 +342,8 @@ def route(
     ok, reason = jev_available(cfg, env)
     if not ok:
         return unavailable(reason)
-    state = build_jev_state(text, session.cwd, session.env, cfg, apps)
-    gatherer = make_gatherer(session.cwd, session.env, cfg, apps)
+    state = build_jev_state(text, session.cwd, session.env, cfg, apps, recent_turns(turns, cfg))
+    gatherer = make_gatherer(session.cwd, session.env, cfg, apps, recent_paths(turns))
     return route_ai(text, state, client, cfg, gatherer)
 
 

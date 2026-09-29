@@ -57,3 +57,7 @@
 - [2026-09-28] "No AI generator available." + clickable chooser (web search / type it myself / cancel) when no key, cloud off or Ollama down — the app stays useful without AI
 - [2026-09-28] Config: generator.models.anthropic = claude-haiku-4-5, per-provider generator.timeouts, answer_max_tokens, openrouter_reasoning_tokens, max_request_chars, privacy.output_chars; prompts/command_generator.txt and answer.txt — tunable limits and privacy
 - [2026-09-28] scripts/generator_smoke.py: live provider/model/latency/proposal/verdict table (never executes) — check the generator on real models when keys are present
+- [2026-09-29] history.py: each request is a turn (redacted input, route, command, exit code, first/last output lines, files listed/opened), kept in memory and saved to history/turns.jsonl — follow-up requests have something to refer back to, without keeping output
+- [2026-09-29] Up/Down command recall survives restarts (history/commands, redacted, capped) — like bash_history, without saving secrets
+- [2026-09-29] Jev, the command generator and ask_ai see the last 5 turns as capped, redacted summaries (history.context_turns / context_chars, privacy switches respected) — "delete those", "do the same for logs" work
+- [2026-09-29] `open …` offers files the previous commands listed or opened first, labelled — "open the main one" after "show the python files" opens main.py

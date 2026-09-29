@@ -158,7 +158,7 @@ def test_request_content_is_the_context_only():
     g, openrouter, _ = chain()
     g.generate_command(CTX)
     call = openrouter.calls[0]
-    assert json.loads(call["user"]) == CTX.model_dump()
+    assert json.loads(call["user"]) == CTX.payload()
     assert "exactly one JSON object" in call["system"]
     assert call["max_tokens"] == AppConfig().generator.max_tokens
 
@@ -284,7 +284,7 @@ def test_generator_context_is_minimal(isolated_home, monkeypatch):
     monkeypatch.setenv("SECRET_THING", "hunter2")
     cwd = isolated_home / "code" / "proj"
     ctx = build_generator_context("  list files  ", cwd, AppConfig())
-    assert ctx.model_dump() == {
+    assert ctx.payload() == {  # what is sent; no history yet
         "request": "list files",
         "os": ctx.os,
         "shell": "bash",
