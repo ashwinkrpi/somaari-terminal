@@ -39,7 +39,8 @@ Also understood:
   open vs code, launch files              start an installed application
 Shell commands run here. Full-screen programs (htop, vim, less, …) and sudo open in a
 separate terminal window.
-Keys: Enter run · Up/Down history · Ctrl+C stop · Ctrl+Shift+C/V copy/paste"""
+Keys: Enter run · Up/Down history · Tab complete · Ctrl+C stop · Ctrl+Shift+C/V copy/paste
+      1–9 on an empty line pick from the last list of choices · Alt+E edit the AI's command"""
 
 
 class LineKind(StrEnum):

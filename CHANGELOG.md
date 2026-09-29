@@ -61,3 +61,11 @@
 - [2026-09-29] Up/Down command recall survives restarts (history/commands, redacted, capped) — like bash_history, without saving secrets
 - [2026-09-29] Jev, the command generator and ask_ai see the last 5 turns as capped, redacted summaries (history.context_turns / context_chars, privacy switches respected) — "delete those", "do the same for logs" work
 - [2026-09-29] `open …` offers files the previous commands listed or opened first, labelled — "open the main one" after "show the python files" opens main.py
+- [2026-09-29] Decision display: grey `[AI] intent: … · 93%` block with query/target/risk lines; one line when ui.show_decisions is false — see at a glance what the AI decided, confidence as %
+- [2026-09-29] Clickable low-confidence chooser (AI command / web search / open file… / launch app / ask AI / open URL / run as shell / cancel), ranked by Jev, number keys 1–9 on an empty line for every chooser — pick without retyping
+- [2026-09-29] Settings dialog (display, Jev, thresholds, provider order + models, Ollama, privacy, search engine, browser, terminal) saved to ~/.config/somaari-ai/config.yaml via config.save_user_settings, applied immediately — no YAML editing for common settings
+- [2026-09-29] Status bar: generator that answered last (or none available / failed), Ollama off/ok/not running, cwd; Ollama probed ≤1/min only when enabled and the window is shown; cloud never pinged — know what's working without idle cost
+- [2026-09-29] Part E messages with consistent colours (new amber warning kind); "No AI generator available." + chooser also when the generator finds no provider — errors vs. degraded states are distinguishable
+- [2026-09-29] Optional timestamps per command (ui.timestamps) — see when things ran
+- [2026-09-29] Tab completion for paths and executables (local, off the GUI thread) — terminal muscle memory
+- [2026-09-29] Config validation for ollama.host/model and terminal commands — the settings dialog can't save a broken config

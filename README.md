@@ -10,6 +10,18 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 QT_QPA_PLATFORM=offscreen .venv/bin/pytest
 ```
 
+## Using it
+
+- Type shell commands, paths, URLs, `search …` or plain English. AI decisions show as a grey
+  `[AI] intent: … · 93%` block (one line with `ui.show_decisions: false`).
+- When the app isn't sure, it lists options (web search, open file…, launch app, ask AI, run as
+  shell command, …): click one or press its number on an empty line.
+- **Tab** completes file names and commands. **Settings** (bottom right) edits display, AI,
+  privacy and app options; they are saved to `~/.config/somaari-ai/config.yaml` (only values that
+  differ from the defaults; API keys are never shown there — they stay in `.env`).
+- The status bar shows Jev, the generator that answered last, Ollama (only checked when enabled)
+  and the current folder. Nothing pings cloud services to fill it.
+
 ## Privacy: what goes to AI services
 
 Everything deterministic (shell commands, paths, URLs, `search …`, app names) is handled locally

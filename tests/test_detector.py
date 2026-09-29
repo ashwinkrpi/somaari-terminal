@@ -11,7 +11,14 @@ import time
 import pytest
 
 from somaari_ai.config import AppConfig
-from somaari_ai.detector import DetectContext, detect, looks_like_prose, search_query
+from somaari_ai.detector import (
+    DetectContext,
+    detect,
+    find_app,
+    find_url,
+    looks_like_prose,
+    search_query,
+)
 from somaari_ai.models import Intent
 from somaari_ai.openers import AppRegistry
 
@@ -366,3 +373,36 @@ def test_detection_is_fast(ctx):
         started = time.perf_counter()
         detect(text, ctx)
         assert time.perf_counter() - started < 0.1, text
+
+
+# --- chooser helpers (Stage 10) ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "url"),
+    [
+        ("that github.com page", "https://github.com"),
+        ("look at (https://example.org/a?b=1) now", "https://example.org/a?b=1"),
+        ("localhost:8080 dashboard", "http://localhost:8080"),
+        ("pi cases", None),
+        ("open report.pdf", None),  # an existing file is not a URL
+    ],
+)
+def test_find_url(ctx, text, url):
+    assert find_url(text, ctx) == url
+
+
+@pytest.mark.parametrize(
+    ("text", "app"),
+    [
+        ("launch vs code please", "code"),  # one word that names an installed app
+        ("vs code", "vs code"),
+        ("maybe brave?", "Brave Web Browser"),
+        ("the files", "files"),
+        ("pi cases", None),
+        ("open text editor", "editor"),  # mousepad isn't installed; `editor` (code) is
+        ("open mousepad", None),
+    ],
+)
+def test_find_app(ctx, text, app):
+    assert find_app(text, ctx) == app

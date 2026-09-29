@@ -167,9 +167,10 @@ def test_no_generator_below_act_is_just_the_chooser():
     jev = FakeClassifier(decision("shell_request", 0.6, p=0.6))
     out = router.route_ai("x", {}, jev, AppConfig(), generator_ok=False)
     assert out.ai.gate is Gate.CHOOSE and not out.no_generator
-    text = router.format_choices(out.ai, generator_ok=False)
-    assert "run a command" not in text and "ask AI" not in text
-    assert "run a command 60%" in router.format_choices(out.ai)
+    actions = [o.action for o in router.chooser_options(out.ai, generator_ok=False)]
+    assert "generate" not in actions and "ask" not in actions
+    with_gen = router.chooser_options(out.ai)
+    assert with_gen[0].action == "generate" and with_gen[0].label.endswith("(60%)")
 
 
 @pytest.mark.parametrize("label", ["help", "unknown"])
@@ -224,26 +225,60 @@ def test_bad_response_is_router_error():
 # --- display -----------------------------------------------------------------------------------
 
 
-def test_format_decision():
-    out = router.route_ai("x", {}, FakeClassifier(decision("web_search", 0.93)), AppConfig())
-    assert router.format_decision(out.ai) == "[AI] intent: web_search · confidence 0.93"
+def test_decision_block_shows_percent_and_query():
+    out = router.route_ai(
+        "search for pi cases", {}, FakeClassifier(decision("web_search", 0.93)), AppConfig()
+    )
+    assert router.decision_lines(out.ai, out) == [
+        "[AI] intent: web_search · 93%",
+        "     query: pi cases",
+    ]
+    assert router.decision_lines(out.ai, out, full=False) == ["[AI] web search 93% → pi cases"]
 
 
-def test_format_decision_flags_risk():
+def test_decision_block_flags_risk():
     out = router.route_ai(
         "delete all temporary files",
         {},
         FakeClassifier(decision("shell_request", 0.9, risk=0.88)),
         AppConfig(),
     )
-    assert router.format_decision(out.ai).endswith("· may change system state (0.88)")
+    assert router.decision_lines(out.ai, out) == [
+        "[AI] intent: shell_request · 90%",
+        "     may change system state · 88%",
+    ]
+    compact = router.decision_lines(out.ai, out, full=False)
+    assert compact == ["[AI] run a command 90% · may change system state"]
 
 
-def test_format_choices_skips_unknown():
+def test_decision_block_marks_unsure():
+    out = router.route_ai("x", {}, FakeClassifier(decision("ask_ai", 0.3, p=0.4)), AppConfig())
+    assert router.decision_lines(out.ai, out) == ["[AI] intent: ask_ai · 30% · not sure"]
+    assert router.decision_lines(out.ai, out, full=False) == ["[AI] ask AI 30% · not sure"]
+
+
+def test_chooser_options_ranked_by_jev_cancel_last():
+    out = router.route_ai("x", {}, FakeClassifier(decision("web_search", 0.6, p=0.6)), AppConfig())
+    options = router.chooser_options(out.ai)
+    assert options[0].action == "search" and options[0].label == "Web search (60%)"
+    assert options[-1].action == "cancel" and options[-1].label == "Cancel"
+    actions = [o.action for o in options]
+    assert "url" not in actions and "app" not in actions  # nothing named one
+    assert set(actions) == {"search", "generate", "file", "ask", "shell", "cancel"}
+
+
+def test_chooser_offers_url_and_app_only_when_named():
     out = router.route_ai("x", {}, FakeClassifier(decision("unknown", 0.3, p=0.5)), AppConfig())
-    text = router.format_choices(out.ai)
-    assert text.startswith("Did you mean: 1) ")
-    assert "none of these" not in text and text.count(")") == 3
+    options = router.chooser_options(out.ai, url="https://github.com", app="Firefox")
+    by_action = {o.action: o for o in options}
+    assert by_action["url"].label == "Open URL https://github.com"
+    assert by_action["url"].arg == "https://github.com"
+    assert by_action["app"].label.startswith("Launch Firefox") and by_action["app"].arg == "Firefox"
+
+
+def test_chooser_without_jev_answer():
+    options = router.chooser_options(None, generator_ok=False)
+    assert [o.action for o in options] == ["search", "file", "shell", "cancel"]
 
 
 # --- decision log ------------------------------------------------------------------------------

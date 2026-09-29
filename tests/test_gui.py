@@ -150,12 +150,14 @@ def test_ctrl_d_closes_only_on_empty_line(qtbot, window):
     assert not window.isVisible()
 
 
-def test_tab_is_reserved(qtbot, window):
+def test_tab_stays_in_the_input(qtbot, window):
+    # Stage 10: Tab completes; with nothing to complete the text and focus stay put.
     window.input.setFocus()
-    qtbot.keyClicks(window.input, "ab")
+    qtbot.keyClicks(window.input, "zqxjv")
     with qtbot.waitSignal(window.input.tab_pressed, timeout=1000):
         qtbot.keyClick(window.input, Qt.Key.Key_Tab)
-    assert window.input.text() == "ab"
+    qtbot.wait(100)
+    assert window.input.text() == "zqxjv"
     assert window.focusWidget() is window.input
 
 
@@ -190,7 +192,7 @@ def test_coloured_spans(window):
     assert view.toPlainText() == "err\nnote"
 
 
-def test_settings_button_opens_placeholder(qtbot, window):
+def test_settings_button_opens_dialog(qtbot, window):
     qtbot.mouseClick(window.settings_button, Qt.MouseButton.LeftButton)
     assert window.settings_dialog is not None
     assert window.settings_dialog.isVisible()
@@ -368,7 +370,18 @@ def test_python_script_runs_in_view(qtbot, window, handoffs):
 
 
 def last_line(win):
-    return win.output.toPlainText().rsplit("\n", 1)[-1]
+    return win.output.toPlainText().rstrip("\n").rsplit("\n", 1)[-1]
+
+
+def chooser_lines(win):
+    """The numbered options of the last chooser shown."""
+    lines = win.output.toPlainText().rstrip("\n").split("\n")
+    out = []
+    for line in reversed(lines):
+        if not line.startswith("  ") or ") " not in line:
+            break
+        out.append(line.strip())
+    return out[::-1]
 
 
 def test_url_opens_browser(qtbot, window, launches, fake_installed):
@@ -609,7 +622,7 @@ def test_initial_ai_status(qtbot, monkeypatch):
 
 def test_jev_web_search_runs(qtbot, window, jev, launches, fake_installed):
     text = route(qtbot, window, "find Raspberry Pi Python tutorials")
-    assert "[AI] intent: web_search · confidence 0.93" in text
+    assert "[AI] intent: web_search · 93%\n     query: find Raspberry Pi Python tutorials" in text
     assert jev.states[0]["request"] == "find Raspberry Pi Python tutorials"
     url = launches[0][0][-1]
     assert url.startswith("https://duckduckgo.com/?q=") and "Raspberry" in url
@@ -620,7 +633,7 @@ def test_jev_shell_request_goes_to_the_generator(qtbot, window, jev, gen, launch
     jev.result = decision("shell_request", 0.95, risk=0.05)
     gen["openrouter"].replies = [proposal_json("echo proposal-ran", "Prints a word.")]
     text = route(qtbot, window, "say something")
-    assert "[AI] intent: shell_request · confidence 0.95" in text
+    assert "[AI] intent: shell_request · 95%" in text
     assert (
         "[AI via openrouter · openrouter/test-model] proposed: echo proposal-ran — Prints a word."
         in text
@@ -640,7 +653,10 @@ def test_jev_medium_confidence_shows_chooser(qtbot, window, jev, launches):
     jev.result = decision("web_search", 0.6, p=0.6)
     text = route(qtbot, window, "raspberry pi cases")
     assert "I couldn't confidently" not in text
-    assert last_line(window).startswith("Did you mean: 1) web search 60%")
+    assert "[AI] intent: web_search · 60% · not sure" in text
+    assert "Did you mean — click one or press its number:" in text
+    options = chooser_lines(window)
+    assert options[0] == "1) Web search (60%)" and options[-1].endswith(") Cancel")
     assert launches == []
 
 
@@ -648,7 +664,7 @@ def test_jev_low_confidence_says_so(qtbot, window, jev, launches):
     jev.result = decision("ask_ai", 0.2, p=0.4)
     text = route(qtbot, window, "pi thing")
     assert "I couldn't confidently work out what you want." in text
-    assert last_line(window).startswith("Did you mean: 1) ask AI 40%")
+    assert chooser_lines(window)[0] == "1) Ask AI (40%)"
     assert launches == []
 
 
@@ -747,7 +763,7 @@ def test_open_the_readme(qtbot, window, jev, files, launches, fake_installed):
     jev.target = target("c02")
     text = route(qtbot, window, "open the README")
     assert launches == [(["/usr/bin/xdg-open", str(files / "README.md")], files)]
-    assert "[AI] target: README.md — ~ · just now · confidence 0.97" in text
+    assert "[AI] intent: open_file · 95%\n     target: README.md — ~ · just now · 97%" in text
     assert "README.md" not in json.dumps(jev.states)  # the intent request never lists files
 
 
@@ -755,7 +771,7 @@ def test_chooser_click_opens_that_candidate(qtbot, window, jev, files, launches,
     jev.result = decision("open_file", 0.95)
     jev.target = target("none", 0.9, exists=0.1)
     text = route(qtbot, window, "open the banana file")
-    assert "I couldn't tell which one you mean — click one:" in text
+    assert "I couldn't tell which one you mean — click one or press its number:" in text
     lines = link_lines(window)
     assert len(lines) == 2 and launches == []
     click_block(qtbot, window, lines[0])
@@ -943,8 +959,9 @@ def test_no_generator_chooser_hides_ai_options(qtbot, window, jev):
     )
     jev.result = decision("shell_request", 0.6, p=0.6)
     route(qtbot, window, "hmm memory")
-    assert last_line(window).startswith("Did you mean:")
-    assert "run a command" not in last_line(window)
+    options = " ".join(chooser_lines(window))
+    assert "Web search" in options
+    assert "Have AI write" not in options and "Ask AI" not in options
 
 
 def test_ask_ai_streams_and_never_executes(qtbot, window, jev, gen, handoffs, launches):
@@ -1123,3 +1140,333 @@ def test_blocked_ai_command_is_noted_not_run(qtbot, window, jev, gen):
     turn = window.turns.current
     assert turn.command == "rm -rf ~" and turn.result.note == "blocked"
     assert turn.route == "shell_request" and turn.source == "jev"
+
+
+# --- Stage 10: chooser, status bar, settings, timestamps, completion ------------------------------
+
+
+def low_confidence(qtbot, window, jev, text, intent="web_search", p=0.6):
+    jev.result = decision(intent, 0.6, p=p)
+    route(qtbot, window, text)
+    return chooser_lines(window)
+
+
+def press(qtbot, window, n):
+    qtbot.keyClick(window.input, getattr(Qt.Key, f"Key_{n}"))
+
+
+def option_number(lines, prefix):
+    return next(
+        int(line.split(")")[0]) for line in lines if line.split(") ", 1)[1].startswith(prefix)
+    )
+
+
+def test_low_confidence_number_key_runs_web_search(qtbot, window, jev, launches, fake_installed):
+    lines = low_confidence(qtbot, window, jev, "raspberry pi cases")
+    assert window.input.choice_count == len(lines)
+    press(qtbot, window, 1)  # 1) Web search (60%)
+    assert launches and "duckduckgo.com/?q=raspberry+pi+cases" in launches[0][0][-1]
+    assert window.input.text() == "" and window.input.choice_count == 0
+    press(qtbot, window, 1)  # used up: now just a typed digit
+    assert window.input.text() == "1" and len(launches) == 1
+
+
+def test_number_keys_type_when_the_input_has_text(qtbot, window, jev, launches, fake_installed):
+    low_confidence(qtbot, window, jev, "raspberry pi cases")
+    qtbot.keyClicks(window.input, "x")
+    press(qtbot, window, 1)
+    assert window.input.text() == "x1" and launches == []
+
+
+def test_run_as_shell_is_the_typed_text_under_user_policy(qtbot, window, jev, handoffs):
+    started = []
+    window.start_command = lambda command: started.append(command)
+    lines = low_confidence(qtbot, window, jev, "pi thing")
+    press(qtbot, window, option_number(lines, "Run as shell"))
+    assert started == ["pi thing"]
+    assert window.turns.current.route == "shell"
+
+
+def test_run_as_shell_still_checks_policy(qtbot, window, jev, handoffs):
+    started = []
+    window.start_command = lambda command: started.append(command)
+    lines = low_confidence(qtbot, window, jev, "shutdown now please")
+    press(qtbot, window, option_number(lines, "Run as shell"))
+    assert window.confirm_dialog is not None  # user-origin shutdown asks first
+    answer_dialog(qtbot, window, approve=False)
+    assert started == [] and handoffs == []
+
+
+def test_chooser_generate_and_ask(qtbot, window, jev, gen):
+    started = []
+    window.start_command = lambda command: started.append(command)
+    gen["openrouter"].replies = [proposal_json("uptime", "Shows uptime.")]
+    lines = low_confidence(qtbot, window, jev, "how long up", intent="shell_request")
+    assert lines[0] == "1) Have AI write the command (60%)"
+    press(qtbot, window, 1)
+    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=3000)
+    assert "proposed: uptime" in window.output.toPlainText() and started == ["uptime"]
+
+    lines = low_confidence(qtbot, window, jev, "what is a symlink", intent="ask_ai")
+    press(qtbot, window, option_number(lines, "Ask AI"))
+    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=3000)
+    assert window.output.toPlainText().endswith("Hello there.")
+
+
+def test_chooser_open_url_and_launch_app(qtbot, window, jev, launches, fake_installed):
+    lines = low_confidence(qtbot, window, jev, "that github.com page")
+    press(qtbot, window, option_number(lines, "Open URL https://github.com"))
+    assert launches[-1][0][-1] == "https://github.com"
+    lines = low_confidence(qtbot, window, jev, "maybe code?")
+    press(qtbot, window, option_number(lines, "Launch code"))
+    assert launches[-1][0] == ["/usr/bin/code"]
+
+
+def test_chooser_open_file_uses_a_file_dialog(
+    qtbot, window, jev, launches, fake_installed, isolated_home
+):
+    (isolated_home / "report.pdf").write_text("x")
+    lines = low_confidence(qtbot, window, jev, "the report thing")
+    press(qtbot, window, option_number(lines, "Open file…"))
+    dialog = window.file_dialog
+    assert dialog is not None and dialog.isVisible()
+    assert Path(dialog.directory().absolutePath()) == isolated_home
+    assert launches == []
+    dialog.fileSelected.emit(str(isolated_home / "report.pdf"))
+    dialog.reject()
+    assert launches[-1][0] == ["/usr/bin/xdg-open", str(isolated_home / "report.pdf")]
+
+
+def test_chooser_cancel_and_stale_numbers(qtbot, window, jev, launches):
+    lines = low_confidence(qtbot, window, jev, "pi thing")
+    press(qtbot, window, len(lines))  # Cancel is last
+    assert last_line(window) == "cancelled — nothing was run" and launches == []
+    serial = window._chooser_serial
+    window._on_link(f"act:{serial}:search")
+    assert "expired" in last_line(window) and launches == []
+
+
+def test_target_chooser_number_key(qtbot, window, jev, files, launches, fake_installed):
+    jev.result = decision("open_file", 0.95)
+    jev.target = target("none", 0.9, exists=0.1)
+    route(qtbot, window, "open the banana file")
+    press(qtbot, window, 2)
+    assert launches[-1][0] == ["/usr/bin/xdg-open", str(files / "README.md")]
+    window._on_link(f"choose:{window._chooser_serial}:c01")  # used: expired
+    assert len(launches) == 1
+
+
+def test_compact_decisions(qtbot, isolated_home, monkeypatch, launches, fake_installed):
+    monkeypatch.chdir(isolated_home)
+    monkeypatch.setenv("TYPESAFE_API_KEY", TEST_KEY)
+    win = MainWindow(AppConfig.model_validate({"ui": {"show_decisions": False}}))
+    qtbot.addWidget(win)
+    win.jev = FakeClassifier(decision("web_search", 0.93))
+    text = route(qtbot, win, "find Raspberry Pi Python tutorials")
+    assert "[AI] web search 93% → find Raspberry Pi Python tutorials" in text
+    assert "     query:" not in text
+
+
+def test_timestamps(qtbot, isolated_home, monkeypatch):
+    import re
+
+    monkeypatch.chdir(isolated_home)
+    win = MainWindow(AppConfig.model_validate({"ui": {"timestamps": True}}))
+    qtbot.addWidget(win)
+    run_command(qtbot, win, "pwd")
+    assert re.search(r"^\[\d\d:\d\d:\d\d\] .+ \$ pwd$", win.output.toPlainText(), re.M)
+
+
+def test_no_timestamps_by_default(qtbot, window):
+    run_command(qtbot, window, "pwd")
+    assert f"\n{window.prompt_label.text()} pwd\n" in window.output.toPlainText()
+
+
+def color_of_line(win, text):
+    block = win.output.document().begin()
+    while block.isValid():
+        if block.text() == text:
+            return block.begin().fragment().charFormat().foreground().color().name()
+        block = block.next()
+    raise AssertionError(f"no line {text!r}")
+
+
+def test_error_messages_and_colours(qtbot, window, jev):
+    from somaari_ai.gui.terminal_view import THEMES
+
+    theme = THEMES["dark"]
+    jev.result = JevOffline("down")
+    route(qtbot, window, "show me the files here")
+    msg = "AI routing unavailable — type a command, path or URL."
+    assert color_of_line(window, msg) == theme[OutputKind.WARNING]
+    jev.result = JevBadResponse("junk")
+    route(qtbot, window, "show me the files here")
+    assert (
+        color_of_line(window, "Router error: invalid decision received.")
+        == theme[OutputKind.STDERR]
+    )
+
+
+def test_bad_proposal_red_and_no_generator_amber_with_chooser(qtbot, window, jev, gen):
+    from somaari_ai.gui.terminal_view import THEMES
+
+    theme = THEMES["dark"]
+    jev.result = decision("shell_request", 0.95)
+    gen["openrouter"].replies = ["junk"]
+    gen["anthropic"].replies = ["junk"]
+    route(qtbot, window, "list stuff")
+    assert (
+        color_of_line(window, "Router error: invalid proposal received.")
+        == theme[OutputKind.STDERR]
+    )
+    assert window.generator_status == "failed"
+
+    # Providers vanish between the Jev check and the call: message + the same chooser.
+    gen["openrouter"].ok = gen["anthropic"].ok = False
+    window.generate_command("list stuff", None)
+    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=3000)
+    assert color_of_line(window, "No AI generator available.") == theme[OutputKind.WARNING]
+    assert chooser_lines(window)[0] == "1) search the web for it"
+    assert window.generator_status == "none available"
+
+
+def test_ollama_not_running_message(qtbot, window, jev):
+    cfg = AppConfig.model_validate(
+        {"ollama": {"enabled": True}, "generator": {"providers": ["ollama"]}}
+    )
+    window._config = cfg
+    down = "Ollama not running (http://localhost:11434)."
+    window.generator = fake_generator(cfg, ollama=FakeProvider("ollama", ok=False, reason=down))
+    window.generate_command("list files", None)
+    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=3000)
+    assert last_line(window) == down
+    assert window.ollama_label.text() == "Ollama not running"
+
+
+# --- status bar ----------------------------------------------------------------------------
+
+
+def test_status_bar_at_start(window, isolated_home):
+    assert window.gen_label.text() == "Generator: none available"  # no keys in tests
+    assert window.ollama_label.text() == "Ollama: off"
+    assert window.cwd_label.text() == "~"
+    assert not window._status_timer.isActive()  # Ollama off: nothing ever checks it
+
+
+def test_status_bar_with_a_cloud_key(qtbot, monkeypatch):
+    from generator_fakes import OPENROUTER_KEY
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", OPENROUTER_KEY)
+    win = MainWindow(AppConfig())
+    qtbot.addWidget(win)
+    assert win.gen_label.text() == "Generator: ready"
+    win2 = MainWindow(AppConfig.model_validate({"privacy": {"allow_cloud": False}}))
+    qtbot.addWidget(win2)
+    assert win2.gen_label.text() == "Generator: none available"
+
+
+def test_status_shows_who_answered(qtbot, window, jev, gen):
+    window.start_command = lambda command: None
+    jev.result = decision("shell_request", 0.95)
+    gen["openrouter"].replies = [err("rate_limit")]
+    route(qtbot, window, "show disk usage")
+    assert window.gen_label.text() == "Generator: anthropic · anthropic/test-model"
+    jev.result = decision("ask_ai", 0.95)
+    route(qtbot, window, "what is a symlink")
+    assert window.gen_label.text() == "Generator: openrouter · openrouter/test-model"
+
+
+def test_status_cwd_follows_cd(qtbot, window, isolated_home):
+    (isolated_home / "sub").mkdir()
+    type_command(qtbot, window, "cd sub")
+    assert window.cwd_label.text() == "~/sub"
+
+
+def test_ollama_status_checked_only_when_enabled_and_shown(qtbot, isolated_home, monkeypatch):
+    monkeypatch.chdir(isolated_home)
+    cfg = AppConfig.model_validate({"ollama": {"enabled": True}})
+    win = MainWindow(cfg)
+    qtbot.addWidget(win)
+    down = "Ollama not running (http://localhost:11434)."
+    probe = FakeProvider("ollama", ok=False, reason=down)
+    win.generator = fake_generator(cfg, ollama=probe)
+    assert win.ollama_label.text() == "Ollama: …"
+    assert win.gen_label.text() == "Generator: checking…"
+    assert not win._status_timer.isActive()  # hidden: no timer
+    win.show()
+    assert win._status_timer.isActive()
+    assert win._status_timer.interval() >= 60_000  # at most once a minute
+    qtbot.waitUntil(lambda: win.ollama_label.text() == "Ollama not running", timeout=3000)
+    assert win.gen_label.text() == "Generator: none available"
+    probe.ok = True
+    win._status_timer.timeout.emit()
+    qtbot.waitUntil(lambda: win.ollama_label.text() == "Ollama: ok", timeout=3000)
+    assert win.gen_label.text() == "Generator: ready"
+    win.hide()
+    assert not win._status_timer.isActive()
+
+
+def test_ollama_off_is_never_contacted(qtbot, window):
+    calls = []
+    window.generator.ollama_status = lambda: calls.append(1)
+    window.check_ollama()
+    window._status_timer.timeout.emit()
+    qtbot.wait(50)
+    assert calls == [] and window.ollama_label.text() == "Ollama: off"
+
+
+# --- settings applied live ------------------------------------------------------------------
+
+
+def test_settings_saved_apply_now(qtbot, window):
+    window.open_settings()
+    dialog = window.settings_dialog
+    dialog.timestamps.setChecked(True)
+    dialog.save()
+    assert window._config.ui.timestamps
+    assert "settings saved to ~/.config/somaari-ai/config.yaml" in window.output.toPlainText()
+    run_command(qtbot, window, "pwd")
+    assert "] " + window.prompt_label.text() + " pwd" in window.output.toPlainText()
+    # Reopening shows the saved state.
+    window.open_settings()
+    assert window.settings_dialog.timestamps.isChecked()
+    window.settings_dialog.reject()
+
+
+def test_settings_rebuild_ai_clients(qtbot, window):
+    old_jev, old_gen = window.jev, window.generator
+    window.apply_config(AppConfig.model_validate({"privacy": {"output_chars": 0}}))
+    assert window.jev is not old_jev and window.generator is not old_gen
+    assert window._output_tail.limit == 0
+    assert old_jev in window._retired and old_gen in window._retired
+
+
+# --- tab completion ---------------------------------------------------------------------------
+
+
+def test_tab_completes_a_path(qtbot, window, isolated_home):
+    (isolated_home / "zebra-notes.txt").write_text("x")
+    qtbot.keyClicks(window.input, "cat zeb")
+    qtbot.keyClick(window.input, Qt.Key.Key_Tab)
+    qtbot.waitUntil(lambda: window.input.text() == "cat zebra-notes.txt ", timeout=3000)
+    assert window.input.cursorPosition() == len("cat zebra-notes.txt ")
+
+
+def test_tab_lists_ambiguous_matches(qtbot, window, isolated_home):
+    (isolated_home / "zeta1").write_text("x")
+    (isolated_home / "zeta2").mkdir()
+    qtbot.keyClicks(window.input, "cat zeta")
+    qtbot.keyClick(window.input, Qt.Key.Key_Tab)
+    qtbot.waitUntil(lambda: last_line(window) == "zeta1  zeta2/", timeout=3000)
+    assert window.input.text() == "cat zeta"
+
+
+def test_tab_result_dropped_if_input_changed(qtbot, window, isolated_home):
+    (isolated_home / "zebra-notes.txt").write_text("x")
+    window.input.setText("cat zeb")
+    window._on_completion(
+        __import__("somaari_ai.completion", fromlist=["Completion"]).Completion("cat zebra ", 10),
+        "cat ze",
+        6,
+    )
+    assert window.input.text() == "cat zeb"

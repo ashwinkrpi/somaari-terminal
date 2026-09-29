@@ -196,6 +196,30 @@ def _as_url(token: str, ctx: DetectContext) -> str | None:
     return None
 
 
+def find_url(text: str, ctx: DetectContext) -> str | None:
+    """The first word of `text` that is a URL (for the chooser's "Open URL" option)."""
+    for token in text.split():
+        url = _as_url(token.strip("\"'<>()[],;"), ctx)
+        if url:
+            return url
+    return None
+
+
+def find_app(text: str, ctx: DetectContext) -> str | None:
+    """An installed app `text` names: the words after a verb, the whole text, or one word.
+
+    For the chooser's "Launch app" option. Uses the app index, so the first call may read the
+    .desktop files if the startup warm-up has not finished.
+    """
+    _, rest = _split_verb(text.strip())
+    names = [rest, text.strip(), *(w for w in rest.split() if len(w) >= 3)]
+    for name in names:
+        name = name.strip("?!.,")
+        if name.lower() not in STOPWORDS and (app := ctx.apps.find(name)) is not None:
+            return app.name
+    return None
+
+
 # --- paths -------------------------------------------------------------------------------------
 
 

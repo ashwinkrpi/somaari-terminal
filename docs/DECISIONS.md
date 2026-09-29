@@ -518,18 +518,66 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   switches, both on by default; the files are local, redacted and user-only. — Recall without a
   turn log (or the reverse) are both reasonable choices.
 
+## UX, chooser, settings, status (Stage 10)
+
+- 2026-09-29 — Confidence is shown as a percentage (`93%`, Stage 10 spec); the decision block is
+  `[AI] intent: <jev option> · 93%` + indented detail lines, and a single compact line when
+  `ui.show_decisions` is false. Chosen over a collapsible widget: the output is a plain-text view,
+  and one line is what "collapsed" would show anyway. The proposal line (the command that may run)
+  is never hidden.
+- 2026-09-29 — Low-confidence chooser options are ranked by Jev's probabilities (Cancel last).
+  "Open URL" / "Launch app" are only offered when the text contains a URL (`detector.find_url`) or
+  names an installed app (`detector.find_app`: the words after a verb, the whole text, then single
+  words ≥ 3 chars) — an option that can't do anything is noise. Added "Have AI write the command"
+  (Jev's shell_request) next to "Run as shell command": for prose, running the raw text is rarely
+  what was meant, and the plan's list has no generator entry.
+- 2026-09-29 — "Run as shell command" runs exactly the typed text with origin **user**: the user
+  typed it and explicitly picked it; security.validate still applies (e.g. `shutdown` asks).
+- 2026-09-29 — "Open file…" opens a QFileDialog in the cwd rather than a candidate list: without
+  Jev's ranking a gathered list has no useful order, and the picked path still goes through
+  `open_path` (refuses executables).
+- 2026-09-29 — Number keys 1–9 pick from the open chooser only when the input is empty, so digits
+  still type normally once you start a line. Caveat: a command starting with a digit typed while a
+  chooser is open picks instead — start the line with a space (or send any request first; each
+  new request closes the chooser).
+- 2026-09-29 — Choosers now expire once used (the target chooser used to stay live). — One pick
+  per chooser matches the action choosers and avoids opening several things from stale lists.
+- 2026-09-29 — Message colours: red = something failed (router errors, blocked, opener/executor
+  errors, answer cut short); amber (new `OutputKind.WARNING`) = degraded but usable (AI routing
+  unavailable, No AI generator available, AI generator unavailable / Ollama not running, busy);
+  grey = notes, decisions and choosers; purple = AI proposals and answers. A generator call that
+  finds no provider at all now shows "No AI generator available." + the chooser (like the Jev path).
+- 2026-09-29 — Status bar entries come from results the app already has (Jev answers, proposals,
+  answer headers, generator errors' attempts); no status request is ever sent to Jev, OpenRouter
+  or Claude. Ollama (local, only when enabled) is probed on the worker pool on show and by a 60 s
+  timer that stops while the window is hidden; `Generator.ollama_status()` returns None when off,
+  so nothing connects.
+- 2026-09-29 — Settings are saved by `config.save_user_settings(dotted changes)`: validate merged
+  config first (nothing written on error), drop values equal to the defaults, keep the user's other
+  keys, atomic write. The file is rewritten with `yaml.safe_dump`, so hand-written comments in it
+  are lost (the header says so). The write is on the GUI thread: a tiny local file on a click.
+  Font/theme/scrollback aren't in the dialog (they need a restart).
+- 2026-09-29 — Settings covers the plan's list; "default apps" = browser command and the terminal
+  for full-screen programs. App aliases stay YAML-only (a map, awkward in a form).
+- 2026-09-29 — Config validation added for `ollama.host` (http(s) URL), `ollama.model`,
+  `terminal.shell` / `handoff_terminal` (non-empty) — the dialog can now produce these values.
+- 2026-09-29 — Tab completion runs on the worker pool (directory reads can hang on slow mounts)
+  and is applied only if the input and cursor are unchanged. Executables are cached per PATH and
+  re-read when a PATH directory's mtime changes. Directories stop at 5000 entries.
+
 ## Deferred
 
-- Tab completion, real settings dialog content, live Jev status — later stages.
+- Live Jev status beyond "last call" (no pinging by design).
+- Stage 10: completion of `$VARS`, `~user`, options/subcommands, after `sudo`; a settings editor
+  for app aliases, bookmarks and security lists; font/theme applied without restart; a
+  collapsible decision block.
 - History (from Stage 9): a `history` view/search of saved turns, clearing history from the app,
   reloading the last session's turns as context, names with spaces in listed output, an answer
   summary for ask_ai turns (the answer text is not kept).
 - Detector: XDG user-dir names (`xdg-user-dir DOWNLOAD`, localized folder names), fuzzy
   deterministic matching before asking Jev (e.g. a single case-insensitive name hit).
-- Targets (from Stage 7): number keys for the chooser (Stage 10); a second rerank pass (skill-suggestion
-  pattern) if large candidate sets prove noisy; candidates for URLs/bookmarked sites.
-- Jev (from Stage 6): clickable/number-key chooser instead of the text line (Stage 10);
-  per-intent act thresholds, pinning `jev-1.13.0`, calibration from jev-decisions.jsonl (Stage 13).
+- Targets (from Stage 7): a second rerank pass (skill-suggestion pattern) if large candidate sets prove noisy; candidates for URLs/bookmarked sites.
+- Jev (from Stage 6): per-intent act thresholds, pinning `jev-1.13.0`, calibration from jev-decisions.jsonl (Stage 13).
 - Executor: typing into a running command (stdin forwarding), resize/SIGWINCH while running,
   managing background jobs, `cd` inside compound commands persisting, `history -c`. Stage 3 hands
   interactive programs off instead.
@@ -537,7 +585,6 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   followed), shell alias expansion (aliases from ~/.bashrc don't apply to `bash -c` anyway), `sudo -s`/
   `-i` interactive shells are only "privileged" (what you type in them is not checked), pkill/killall
   signal rules, homoglyph detection beyond invisible characters.
-- Generator (from Stage 8): generator/Ollama status in the status bar (Stage 10); an
-  `openrouter.data_collection: deny` privacy option (free providers may log prompts; denying may
+- Generator (from Stage 8): an `openrouter.data_collection: deny` privacy option (free providers may log prompts; denying may
   leave no free model — needs a live check); a per-request "explain this proposal" action; pinning a Claude snapshot id.
 - `install.sh`, `run.sh`, `.desktop` — Stage 11.

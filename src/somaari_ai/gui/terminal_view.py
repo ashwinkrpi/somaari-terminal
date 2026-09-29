@@ -28,7 +28,8 @@ from somaari_ai.ansi import AnsiParser, CarriageReturn
 class OutputKind(StrEnum):
     STDOUT = "stdout"
     STDERR = "stderr"
-    SYSTEM = "system"
+    SYSTEM = "system"  # notes, [AI] decisions, choosers (grey)
+    WARNING = "warning"  # degraded but usable: AI routing unavailable, no generator (amber)
     AI = "ai"
     PROMPT = "prompt"
 
@@ -42,6 +43,7 @@ THEMES: dict[str, dict[str, str]] = {
         OutputKind.STDOUT: "#d4d4d4",
         OutputKind.STDERR: "#f14c4c",
         OutputKind.SYSTEM: "#808890",
+        OutputKind.WARNING: "#d7ba7d",
         OutputKind.AI: "#c586c0",
         OutputKind.PROMPT: "#4ec9b0",
     },
@@ -53,6 +55,7 @@ THEMES: dict[str, dict[str, str]] = {
         OutputKind.STDOUT: "#1e1e1e",
         OutputKind.STDERR: "#c72e2e",
         OutputKind.SYSTEM: "#6a737d",
+        OutputKind.WARNING: "#8a6100",
         OutputKind.AI: "#8b3d8f",
         OutputKind.PROMPT: "#0b7a63",
     },
@@ -320,7 +323,8 @@ class CommandInput(QLineEdit):
     clear_requested = Signal()
     copy_requested = Signal()
     eof_requested = Signal()
-    tab_pressed = Signal()
+    tab_pressed = Signal()  # the window completes paths/commands (completion.py)
+    choice_selected = Signal(int)  # 1–9 pressed on an empty line while a chooser is open
     edit_requested = Signal()  # Alt+E: put the last AI proposal into the input
     history_added = Signal(str)  # a command was added to recall (for saving)
 
@@ -329,6 +333,7 @@ class CommandInput(QLineEdit):
         self._history: list[str] = []
         self._index = 0  # == len(history) means "at the draft line"
         self._draft = ""
+        self.choice_count = 0  # options in the open chooser; 0 = digits are just typed
 
     @property
     def history(self) -> list[str]:
@@ -387,6 +392,13 @@ class CommandInput(QLineEdit):
         mods, key = key_mods(event), event.key()
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not mods:
             self.submit()
+        elif (
+            not mods
+            and not self.text()
+            and Qt.Key.Key_1 <= key <= Qt.Key.Key_9
+            and key - Qt.Key.Key_0 <= self.choice_count
+        ):
+            self.choice_selected.emit(key - Qt.Key.Key_0)
         elif key == Qt.Key.Key_Up and not mods:
             self.history_prev()
         elif key == Qt.Key.Key_Down and not mods:

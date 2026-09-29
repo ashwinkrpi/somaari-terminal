@@ -431,3 +431,43 @@ def test_close_closes_providers():
 def test_prompts_exist():
     assert (gen.PROMPTS_DIR / gen.COMMAND_PROMPT).is_file()
     assert (gen.PROMPTS_DIR / gen.ANSWER_PROMPT).is_file()
+
+
+# --- status (Stage 10) -------------------------------------------------------------------------
+
+
+def test_cloud_keys_match_the_clients():
+    from somaari_ai.ai import anthropic_client, openrouter_client
+
+    assert gen.CLOUD_KEYS == {
+        "openrouter": openrouter_client.API_KEY_ENV,
+        "anthropic": anthropic_client.API_KEY_ENV,
+    }
+
+
+def test_cloud_ready_needs_a_key_and_cloud(monkeypatch):
+    g = fake_generator()
+    assert not g.cloud_ready()  # no keys in tests
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-" + "k" * 32)
+    assert g.cloud_ready()
+    off = fake_generator(AppConfig.model_validate({"privacy": {"allow_cloud": False}}))
+    assert not off.cloud_ready()
+    only_ollama = fake_generator(AppConfig.model_validate({"generator": {"providers": []}}))
+    assert not only_ollama.cloud_ready()
+
+
+def test_ollama_status_off_never_touches_the_provider():
+    probe = FakeProvider("ollama")
+    probe.available = lambda: (_ for _ in ()).throw(AssertionError("probed"))
+    g = fake_generator(AppConfig(), ollama=probe)
+    assert g.ollama_status() is None
+
+
+def test_ollama_status_when_enabled():
+    cfg = AppConfig.model_validate({"ollama": {"enabled": True}})
+    down = FakeProvider("ollama", ok=False, reason="Ollama not running (http://localhost:11434).")
+    assert fake_generator(cfg, ollama=down).ollama_status() == (
+        False,
+        "Ollama not running (http://localhost:11434).",
+    )
+    assert fake_generator(cfg, ollama=FakeProvider("ollama")).ollama_status() == (True, "ok")

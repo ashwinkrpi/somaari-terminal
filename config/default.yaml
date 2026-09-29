@@ -275,3 +275,5 @@ ui:
   font_family: Monospace
   font_size: 11
   theme: dark
+  show_decisions: true      # full [AI] block: intent, confidence %, query/target; false = one line
+  timestamps: false         # [HH:MM:SS] before each command line
