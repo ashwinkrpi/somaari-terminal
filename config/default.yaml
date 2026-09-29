@@ -257,6 +257,14 @@ privacy:
   share_filenames: true     # false = `open …` candidates go to Jev without their names (weaker)
   output_chars: 2000        # "summarise that": tail of the last output sent (redacted); 0 = never
 
+history:
+  persist: true             # save finished turns (redacted) to ~/.local/share/somaari-ai/history/turns.jsonl
+  save_commands: true       # Up/Down recall across sessions (redacted), in history/commands
+  max_commands: 1000
+  max_turns: 50             # turns kept in memory this session
+  context_turns: 5          # recent turns AI requests may see ("open the main one")
+  context_chars: 1500       # size budget for those turns; oldest dropped first
+
 logging:
   enabled: true
   level: INFO

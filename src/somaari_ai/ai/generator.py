@@ -8,10 +8,11 @@ valid answer, including "cannot", is final.
 Blocking by design: call from the worker pool. Provider modules (and the anthropic SDK) are
 imported only when a provider is first needed. No GUI imports.
 
-What leaves the Pi: the request, the OS name, the shell and the current folder (a name only,
-unless privacy.share_paths); for "summarise that" also a capped, redacted tail of the last
-command's output. Never environment variables, .env contents or full output. Cloud providers
-refuse to send anything when privacy.allow_cloud is false.
+What leaves the Pi: the request, the OS name, the shell, the current folder (a name only,
+unless privacy.share_paths) and short summaries of recent turns (context.py); for "summarise
+that" also a capped, redacted tail of the last command's output. Never environment variables,
+.env contents or full output. Cloud providers refuse to send anything when
+privacy.allow_cloud is false.
 """
 
 from __future__ import annotations
@@ -127,6 +128,25 @@ class CommandProposal(BaseModel):
         return not self.command.strip() or self.explanation.strip().lower().startswith("cannot")
 
 
+class RecentTurn(BaseModel):
+    """One earlier request as AI services see it: a summary, never full output (context.py)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    request: str
+    handled_as: str
+    folder: str
+    command: str = ""
+    exit_code: int | None = None
+    output_lines: int = 0
+    output_excerpt: list[str] = Field(default_factory=list)
+    listed_files: list[str] = Field(default_factory=list)
+    opened: list[str] = Field(default_factory=list)
+
+    def payload(self) -> dict[str, Any]:
+        return self.model_dump(exclude_defaults=True)
+
+
 class GenContext(BaseModel):
     """Everything the command generator is told. Deliberately small (see module docstring)."""
 
@@ -136,6 +156,13 @@ class GenContext(BaseModel):
     os: str
     shell: str = "bash"
     current_folder: str
+    recent_turns: list[RecentTurn] = Field(default_factory=list)  # oldest first
+
+    def payload(self) -> dict[str, Any]:
+        data = self.model_dump(exclude={"recent_turns"})
+        if self.recent_turns:
+            data["recent_turns"] = [t.payload() for t in self.recent_turns]
+        return data
 
 
 _FENCE = re.compile(r"\A```(?:json)?\s*\n?(.*?)\n?```\Z", re.DOTALL | re.IGNORECASE)
@@ -261,8 +288,11 @@ def cap(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit].rstrip() + " …"
 
 
-def answer_input(request: str, last_output: str, cfg: AppConfig) -> str:
-    """The user message for ask_ai: the request, plus the redacted output tail if referred to."""
+def answer_input(
+    request: str, last_output: str, cfg: AppConfig, recent: list[RecentTurn] | None = None
+) -> str:
+    """The user message for ask_ai: the request, the redacted output tail if referred to, then
+    recent-turn summaries (context.py)."""
     message = redact_text(cap(request, cfg.generator.max_request_chars))
     limit = cfg.privacy.output_chars
     if limit and last_output.strip() and refers_to_last_output(request):
@@ -270,6 +300,11 @@ def answer_input(request: str, last_output: str, cfg: AppConfig) -> str:
         message += (
             "\n\nOutput of my last command (possibly cut short; secrets masked):\n"
             f"<output>\n{redact_text(tail)}\n</output>"
+        )
+    if recent:
+        turns = json.dumps([t.payload() for t in recent], ensure_ascii=False)
+        message += (
+            f"\n\nEarlier in this session (oldest first):\n<recent_turns>\n{turns}\n</recent_turns>"
         )
     return message
 
@@ -317,7 +352,7 @@ class Generator:
     def generate_command(self, ctx: GenContext, cancel: threading.Event | None = None) -> Proposal:
         """One proposal from the first provider that gives a valid answer. Raises GeneratorError."""
         system = load_prompt(COMMAND_PROMPT)
-        user = json.dumps(ctx.model_dump(), ensure_ascii=False, indent=1)
+        user = json.dumps(ctx.payload(), ensure_ascii=False, indent=1)
         max_tokens = self._cfg.generator.max_tokens
         attempts: list[Attempt] = []
         for name, provider, reason in self._usable():

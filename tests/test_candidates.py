@@ -264,3 +264,43 @@ def test_request_hints():
     assert ".png" in cands.requested_extensions("show my latest screenshot")
     assert cands.requested_extensions("open the README") == set()
     assert cands.wants_hidden("open .bashrc") and not cands.wants_hidden("open file.txt")
+
+
+# --- recent turns (Stage 9) --------------------------------------------------------------------
+
+
+def recent(*paths, how="listed", turns_ago=1):
+    return [cands.RecentPath(path=str(p), how=how, turns_ago=turns_ago) for p in paths]
+
+
+def test_recent_paths_first_and_labelled(project, home):
+    other = touch(home / "Documents" / "plan.md")
+    found = gather(
+        "open_file",
+        "open the main one",
+        project,
+        recent=[
+            *recent(project / "main.py"),
+            *recent(other, how="opened", turns_ago=3),
+            *recent(project / "gone.py", project / "docs"),  # missing; a folder (wrong kind)
+        ],
+    )
+    assert names(found)[:2] == ["main.py", "plan.md"]
+    assert found[0].source == "history" and "listed by the previous request" in found[0].label
+    assert "in current folder" in found[0].label
+    assert "opened by a request 3 turns ago" in found[1].label and "in Documents" in found[1].label
+    assert str(home) not in json.dumps([c.label for c in found])
+    assert names(found).count("main.py") == 1  # not offered again from the folder scan
+    assert "gone.py" not in names(found)
+
+
+def test_recent_paths_follow_type_words_and_kind(project):
+    listed = recent(project / "main.py", project / "report.pdf", project / "docs")
+    assert names(gather("open_file", "open that pdf", project, recent=listed))[0] == "report.pdf"
+    dirs = gather("open_directory", "open that folder", project, recent=listed)
+    assert dirs[0].source == "history" and names(dirs)[0] == "docs"
+
+
+def test_recent_hidden_needs_asking(project):
+    listed = recent(project / ".env.local")
+    assert ".env.local" not in names(gather("open_file", "open it", project, recent=listed))

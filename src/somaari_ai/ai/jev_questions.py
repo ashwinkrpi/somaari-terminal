@@ -39,7 +39,9 @@ INTENT_INSTRUCTIONS: dict[str, Any] = {
     "setting": (
         "`request` was typed into a terminal app on a Linux desktop computer. Exact shell "
         "commands, URLs and existing file paths are handled before this question, so "
-        "`request` is usually plain English."
+        "`request` is usually plain English. `recent_turns`, when present, lists the user's "
+        "earlier requests in this session (oldest first) and what came of them; `request` "
+        'may refer back to them ("open the main one", "delete those").'
     ),
 }
 
@@ -140,7 +142,10 @@ NONE_OPTION = "none"
 TARGET_EXISTS_THRESHOLD = 0.5
 MAX_TARGET_OPTIONS = 120  # well under the Choice limit of 255 options
 
-TARGET_INSTRUCTIONS = "Which entry of `candidates` is the thing `request` asks to open?"
+TARGET_INSTRUCTIONS = (
+    "Which entry of `candidates` is the thing `request` asks to open? `request` may refer "
+    "back to `recent_requests` (earlier requests, oldest first) and to entries they listed."
+)
 NONE_DESCRIPTION = "None of the entries in `candidates` is what `request` refers to."
 TARGET_EXISTS_INSTRUCTIONS = (
     "Is the thing `request` asks to open one of the entries in `candidates`?"

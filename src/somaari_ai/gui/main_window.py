@@ -8,6 +8,11 @@ answer and never runs anything. Every shell command goes through security.valida
 runs, confirm asks first (ConfirmDialog), block never runs. Approved commands go to the
 terminal handoff (full-screen programs, sudo) or the PTY executor on the worker pool; the rest
 open detached via openers. One foreground job (command, Jev lookup or AI answer) at a time.
+
+Each submitted line is a history.Turn: how it was routed and a short result summary. Jev, the
+generator and `open …` target resolution see the recent turns via context.py (summaries only),
+so "open the main one" after "show the python files" can work. Finished turns and command
+recall are saved (redacted) on the worker pool.
 """
 
 from __future__ import annotations
@@ -40,8 +45,13 @@ from somaari_ai.ai.generator import (
 from somaari_ai.ai.jev_client import JevClient, jev_available
 from somaari_ai.builtins import Action, BuiltinResult, run_builtin
 from somaari_ai.candidates import Candidate
-from somaari_ai.config import AppConfig, get_config
-from somaari_ai.context import build_generator_context, build_jev_state
+from somaari_ai.config import AppConfig, app_paths, get_config
+from somaari_ai.context import (
+    build_generator_context,
+    build_jev_state,
+    recent_paths,
+    recent_turns,
+)
 from somaari_ai.detector import DetectContext
 from somaari_ai.executor import (
     CommandRunner,
@@ -64,7 +74,17 @@ from somaari_ai.gui.terminal_view import (
     resolve_font,
 )
 from somaari_ai.gui.worker import JobContext, Worker, WorkerPool
+from somaari_ai.history import (
+    COMMANDS_FILE,
+    CommandHistory,
+    OutputSummarizer,
+    ResultSummary,
+    Turn,
+    TurnHistory,
+    clip,
+)
 from somaari_ai.models import AiRoute, Gate, Intent, RouteDecision
+from somaari_ai.redact import redact_text
 from somaari_ai.session import Session
 
 log = logging.getLogger(__name__)
@@ -122,6 +142,11 @@ class MainWindow(QMainWindow):
         self._proposal = ""  # the last AI-proposed command (Alt+E / edit link)
         self._proposal_serial = 0
         self._output_tail = OutputTail(self._config.privacy.output_chars)  # "summarise that"
+        hist, history_dir = self._config.history, app_paths().history_dir
+        self.turns = TurnHistory(hist.max_turns, history_dir if hist.persist else None)
+        self.command_history = CommandHistory(
+            history_dir / COMMANDS_FILE if hist.save_commands else None, hist.max_commands
+        )
 
         font = resolve_font(ui.font_family, ui.font_size)
         self.output = TerminalView(ui.theme, self._config.terminal.scrollback_lines)
@@ -165,6 +190,8 @@ class MainWindow(QMainWindow):
         self.output.link_activated.connect(self._on_link)
         self.input.eof_requested.connect(self.close)
         self.input.edit_requested.connect(self.edit_proposal)
+        self.input.set_history(self.command_history.load())  # small file, read once
+        self.input.history_added.connect(self._save_command)
         self.run_button.clicked.connect(lambda: self.input.submit())
         self.stop_button.clicked.connect(lambda: self.stop_requested.emit())
         self.stop_requested.connect(self._on_stop)
@@ -226,13 +253,16 @@ class MainWindow(QMainWindow):
             )
             self.input.setText(command)  # refuse, but keep what they typed
             return
+        self._begin_turn(command)
         ctx = DetectContext.create(self.session.cwd, self.session.env, self._config, self.apps)
         outcome = router.route_local(command, self.session, self.input.history, ctx)
         if outcome is None:
             self.route_with_ai(command.strip())
         elif outcome.builtin is not None:
+            self._note_route("builtin", "user")
             self._show_builtin(outcome.builtin)
         elif outcome.decision is not None:
+            self._note_route(outcome.decision.intent.value, outcome.decision.source)
             self._carry_out(outcome.decision, command)
 
     def _carry_out(self, decision: RouteDecision, typed: str) -> None:
@@ -266,10 +296,11 @@ class MainWindow(QMainWindow):
             self.jev,
             self.generator,
         )
+        turns = self._previous_turns()
 
         def job(ctx: JobContext) -> tuple[router.RouteOutcome, bool]:
-            state = build_jev_state(text, cwd, env, cfg, apps)
-            gatherer = router.make_gatherer(cwd, env, cfg, apps)
+            state = build_jev_state(text, cwd, env, cfg, apps, recent_turns(turns, cfg))
+            gatherer = router.make_gatherer(cwd, env, cfg, apps, recent_paths(turns))
             generator_ok, _ = generator.available()  # config/keys; may probe local Ollama
             outcome = router.route_ai(text, state, client, cfg, gatherer, generator_ok)
             return outcome, generator_ok
@@ -287,6 +318,7 @@ class MainWindow(QMainWindow):
         self, outcome: router.RouteOutcome, generator_ok: bool = True, text: str = ""
     ) -> None:
         if outcome.kind is router.OutcomeKind.UNAVAILABLE:
+            self._note_route("unavailable", "user")
             off = outcome.error_kind in ("disabled", "cloud off")
             self.set_ai_status(AiStatus.OFF if off else AiStatus.OFFLINE)
             if text and len(text.split()) == 1:
@@ -296,6 +328,7 @@ class MainWindow(QMainWindow):
             self.output.append_line(outcome.message, OutputKind.SYSTEM)
             return
         if outcome.kind is router.OutcomeKind.ERROR or outcome.ai is None:
+            self._note_route("error", "jev")
             self.set_ai_status(AiStatus.ERROR)
             self.output.append_line(
                 outcome.message or router.BAD_DECISION_MESSAGE, OutputKind.STDERR
@@ -303,6 +336,7 @@ class MainWindow(QMainWindow):
             return
         self.set_ai_status(AiStatus.OK)
         ai = outcome.ai
+        self._note_route(ai.jev_intent if ai.gate is Gate.ACT else "not sure", "jev")
         self.output.append_line(router.format_decision(ai), OutputKind.SYSTEM)
         if ai.gate is Gate.ACT:
             if outcome.no_generator:
@@ -408,7 +442,8 @@ class MainWindow(QMainWindow):
 
     def generate_command(self, text: str, ai: AiRoute) -> None:
         """Ask the generator for one command (worker pool); then the normal policy path."""
-        gen_ctx = build_generator_context(text, self.session.cwd, self._config)
+        recent = recent_turns(self._previous_turns(), self._config)
+        gen_ctx = build_generator_context(text, self.session.cwd, self._config, recent)
         generator, cancel = self.generator, threading.Event()
 
         def job(ctx: JobContext) -> Proposal | GeneratorError:
@@ -424,10 +459,12 @@ class MainWindow(QMainWindow):
 
     def _on_proposal(self, result: Proposal | GeneratorError, ai: AiRoute) -> None:
         if isinstance(result, GeneratorError):
+            self._note("AI generator failed")
             self.output.append_line(result.message, OutputKind.STDERR)
             return
         self.output.append_line(router.format_proposal(result), OutputKind.AI)
         if result.cannot:
+            self._note(clip(result.explanation or "cannot", 200))
             return
         self._proposal = result.command
         self._proposal_serial += 1
@@ -451,7 +488,9 @@ class MainWindow(QMainWindow):
 
     def answer(self, text: str) -> None:
         """ask_ai: stream a text answer into the view. There is no execution path here."""
-        prompt = answer_input(text, self._output_tail.text, self._config)
+        recent = recent_turns(self._previous_turns(), self._config)
+        prompt = answer_input(text, self._output_tail.text, self._config, recent)
+        self._note("answered by AI (answer not kept)")
         generator, cancel = self.generator, threading.Event()
 
         def job(ctx: JobContext) -> None:
@@ -505,10 +544,12 @@ class MainWindow(QMainWindow):
             self.session.cwd, self.session.env, self._config.security
         )
         result = security.validate(command, origin, ctx, ai_risk_hint=ai_risk_hint)
+        self._note_command(command)
         if result.verdict is security.Verdict.ALLOW:
             self._dispatch(result)
             return
         if result.verdict is security.Verdict.BLOCK:
+            self._note("blocked")
             self.output.append_line(f"blocked: {result.reasons[0]}", OutputKind.STDERR)
         dialog = ConfirmDialog(result, self, self.output.font())
         dialog.finished.connect(lambda code: self._on_confirm_finished(dialog, code))
@@ -523,6 +564,7 @@ class MainWindow(QMainWindow):
             if code == ConfirmDialog.DialogCode.Accepted:
                 self._dispatch(result)
             else:
+                self._note("cancelled")
                 self.output.append_line("cancelled — nothing was run", OutputKind.SYSTEM)
                 self.input.setText(result.command)  # keep it so it can be edited
         self.input.setFocus()
@@ -549,19 +591,23 @@ class MainWindow(QMainWindow):
         cfg, cwd, env = self._config, self.session.cwd, self.session.env
         if decision.intent is Intent.URL and decision.target:
             openers.open_url(decision.target, cfg.browser, cwd, env)
+            self._note_opened(decision.target)
             note = f"opening {decision.target}"
         elif decision.intent in (Intent.FILE, Intent.DIRECTORY) and decision.target:
             path = Path(decision.target)
             openers.open_path(path, cwd, env)
+            self._note_opened(str(path if path.is_absolute() else cwd / path))
             note = f"opening {display_path(path, Path.home())}"
         elif decision.intent is Intent.APPLICATION and decision.application:
             app = self.apps.find(decision.application)
             if app is None:
                 raise openers.OpenerError(f"{decision.application} is not installed")
             openers.launch_app(app, cwd, env)
+            self._note_opened(app.name)
             note = f"launching {app.name}"
         elif decision.intent is Intent.WEB_SEARCH and decision.search_query:
             openers.web_search(decision.search_query, cfg.search, cfg.browser, cwd, env)
+            self._note("searched the web")
             note = f"searching {cfg.search.engine}: {decision.search_query}"
         else:
             raise openers.OpenerError(f"can't open {decision.intent.value} yet")
@@ -575,6 +621,12 @@ class MainWindow(QMainWindow):
         return True
 
     def _show_builtin(self, result: BuiltinResult) -> None:
+        turn = self.turns.current
+        if turn is not None and result.lines:
+            turn.result = ResultSummary(
+                head=[clip(redact_text(t), 200) for t, _ in result.lines[:3]],
+                lines=len(result.lines),
+            )
         for text, kind in result.lines:
             self.output.append_line(text, OutputKind(kind))
         if result.cwd_changed:
@@ -598,6 +650,7 @@ class MainWindow(QMainWindow):
         except ExecutorError as e:
             self.output.append_line(str(e), OutputKind.STDERR)
             return
+        self._note(f"opened in {term.handoff_terminal}")
         why = "it may ask for a password" if reason == "sudo" else "it is full-screen/interactive"
         where = display_path(self.session.cwd, Path.home())
         self.output.append_line(
@@ -616,16 +669,20 @@ class MainWindow(QMainWindow):
             rows=rows,
         )
 
-        def job(ctx: JobContext) -> None:
-            result = runner.run(
-                lambda text, stream: ctx.emit(
-                    text, OutputKind.STDERR if stream is Stream.STDERR else OutputKind.STDOUT
-                )
-            )
+        summarizer, cwd, turn = OutputSummarizer(), self.session.cwd, self.turns.current
+
+        def job(ctx: JobContext) -> ResultSummary:
+            def on_output(text: str, stream: Stream) -> None:
+                summarizer.feed(text)
+                ctx.emit(text, OutputKind.STDERR if stream is Stream.STDERR else OutputKind.STDOUT)
+
+            result = runner.run(on_output)
             ctx.emit(result.footer(), OutputKind.SYSTEM)
+            return summarizer.summary(result.returncode, cwd)  # stats listed names: off the GUI
 
         worker = Worker(job, name=command, on_cancel=runner.stop)
         worker.signals.output.connect(self._on_job_output)
+        worker.signals.finished.connect(lambda summary: self._on_command_summary(turn, summary))
         worker.signals.failed.connect(self._on_job_failed)
         worker.signals.done.connect(lambda: self._on_job_done(worker))
         if not self.output.at_line_start():
@@ -688,9 +745,52 @@ class MainWindow(QMainWindow):
         wait_ms = int((2 * self._config.terminal.stop_grace_s + 1) * 1000)
         if not self.pool.shutdown(wait_ms):
             log.warning("background jobs still running at close")
+        finished = self.turns.finish()
+        if finished is not None:
+            self.turns.persist(finished)  # the pool is gone: one small write on the way out
         self.jev.close()
         self.generator.close()
         super().closeEvent(event)
+
+    # --- history ---------------------------------------------------------------------------
+
+    def _begin_turn(self, text: str) -> None:
+        """A new turn for `text`; the previous one is finished and saved off the GUI thread."""
+        finished = self.turns.finish()
+        if finished is not None:
+            self.pool.start(Worker(lambda ctx: self.turns.persist(finished), name="history"))
+        self.turns.begin(text, self.session.cwd)
+
+    def _previous_turns(self) -> list[Turn]:
+        return self.turns.recent(self._config.history.context_turns)
+
+    def _note_route(self, route: str, source: str) -> None:
+        if (turn := self.turns.current) is not None:
+            turn.route, turn.source = route, source
+
+    def _note_command(self, command: str) -> None:
+        turn = self.turns.current
+        if turn is not None and command.strip() != turn.input:
+            turn.command = clip(redact_text(command.strip()), 2000)
+
+    def _note(self, note: str) -> None:
+        if (turn := self.turns.current) is not None:
+            turn.result.note = note
+
+    def _note_opened(self, what: str) -> None:
+        if (turn := self.turns.current) is not None and what not in turn.result.opened:
+            turn.result.opened.append(what)
+
+    def _on_command_summary(self, turn: Turn | None, summary: ResultSummary) -> None:
+        if turn is None or not isinstance(summary, ResultSummary):
+            return
+        summary.opened, summary.note = turn.result.opened, turn.result.note
+        turn.result = summary
+
+    def _save_command(self, command: str) -> None:
+        saver = self.command_history
+        if saver.path is not None:
+            self.pool.start(Worker(lambda ctx: saver.append(command), name="history"))
 
     # --- look ------------------------------------------------------------------------------
 

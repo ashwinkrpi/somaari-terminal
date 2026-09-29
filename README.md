@@ -30,6 +30,13 @@ and never sent anywhere. Only input the detector can't place goes to TypeSafe (J
   also the last ~2000 characters of the previous command's output, secrets masked
   (`privacy.output_chars`, 0 = never). Never environment variables, `.env` or full output.
   Proposed commands are always checked by the local safety policy before anything runs.
+- **Recent turns** (Stage 9): Jev and the generator also get short summaries of your last 5
+  requests in this window — the request (secrets masked), how it was handled, the command that
+  ran, its exit code, its first and last few output lines (masked; none if
+  `privacy.output_chars: 0`) and the names of files it listed or opened (none if
+  `privacy.share_filenames: false`), capped at ~1500 characters (`history.context_turns`,
+  `history.context_chars`; 0 = none). This is what makes "open the main one" work after "show
+  the python files".
 - `privacy.share_filenames: false` — candidates go without their names
   (`PDF, 1.2 MB, modified yesterday, in Downloads`); picking still works, less precisely.
 - `privacy.share_paths: true` — send full paths instead of folder names (off by default).
@@ -38,3 +45,6 @@ and never sent anywhere. Only input the detector can't place goes to TypeSafe (J
 - Locally, `~/.local/share/somaari-ai/logs/jev-decisions.jsonl` records each AI decision for
   tuning: your text (with secrets masked), the answer and its numbers, and for `open …` only the
   chosen id, never file names or paths. Turn it off with `jev.log_decisions: false`.
+- Also locally (never uploaded), `~/.local/share/somaari-ai/history/` keeps `turns.jsonl` (the
+  turn summaries above, secrets masked; `history.persist: false` to stop) and `commands` (Up/Down
+  recall, secrets masked; `history.save_commands: false` to stop).

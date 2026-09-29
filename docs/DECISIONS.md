@@ -476,15 +476,57 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   `(sudo ls)`) as well as `executor.handoff_reason` route the command to the external terminal, with
   hold=True. — `handoff_reason` only looks at segment starts; the parse is authoritative.
 
+## History and conversation context (Stage 9)
+
+- 2026-09-29 — A turn = one submitted line (`history.Turn`): redacted input, route + source,
+  the command that actually ran when it differs from the input (AI proposals), and a
+  `ResultSummary` (exit code, first/last 3 output lines capped at 200 chars and redacted, line
+  count, files the output listed, things opened, a note such as "blocked"/"cancelled"). Full
+  output is never kept anywhere. — Enough for "open the main one" / "delete those" without
+  holding (or sending) output.
+- 2026-09-29 — The turn is open until the next submit (or window close), then appended to
+  `history/turns.jsonl` on the worker pool (rotated to `.1` past 1 MB; files 0600, dir 0700).
+  — Many paths fill in a turn asynchronously (Jev, generator, confirm dialog, command end); closing
+  it at the next submit avoids a "turn finished" hook on every path. The app does not reload old
+  turns into a new session's context (a fresh window starts with no conversation).
+- 2026-09-29 — Listed files: the command's worker splits the first 300 output lines on whitespace
+  and keeps words that exist relative to the command's cwd (≤40; `ls -F` marks, quotes and `./`
+  trimmed). The stat calls run in the command's worker, never on the GUI thread. — Covers `ls`,
+  `ls -l`, `find`, `grep -l` output without parsing each tool. Names with spaces are missed.
+- 2026-09-29 — AI context (`context.recent_turns`): the last `history.context_turns` (5) turns
+  before the current one, as `RecentTurn` summaries, newest kept first and the oldest dropped (or
+  shrunk: fewer files → no excerpt → bare request) until the JSON fits `history.context_chars`
+  (1500). Output excerpts are omitted when `privacy.output_chars` is 0, file names when
+  `privacy.share_filenames` is false, and names are relative to that turn's folder unless
+  `privacy.share_paths`. Jev gets them as `recent_turns` in the state; target resolution gets only
+  `recent_requests` (the request texts); the generator gets `recent_turns` in its JSON; ask_ai
+  answers get them after the output block. Empty history → the field is left out entirely. — The
+  budget keeps Jev/LLM requests small on a Pi, and the privacy switches keep their meaning.
+- 2026-09-29 — Candidate boost: files/folders recent turns listed or opened (`RecentPath`, newest
+  turn first) are gathered **first** (source `history`, ≤ a third of `max_candidates`), labelled
+  "listed by the previous request" / "opened by a request N turns ago", and deduped against the
+  folder scan. They must still exist, match the intent's kind and the type words, and dotfiles
+  still need asking. — Jev still picks by opaque id from real paths; the boost is order + label,
+  not a score, so there is nothing for AI to invent.
+- 2026-09-29 — The Jev intent setting and the target instruction mention `recent_turns` /
+  `recent_requests` (so QUESTIONS_VERSION changed: calibration data before and after stays apart).
+- 2026-09-29 — Command recall is saved to `history/commands` one redacted line per command (≤
+  `history.max_commands`, trimmed on load), appended on the worker pool when the input adds an
+  entry. Loaded once at window start (a small read). In-session recall stays unredacted, like
+  bash. — A reloaded `[REDACTED]` line won't work if re-run, which is the point.
+- 2026-09-29 — `history.persist` (turns) and `history.save_commands` (recall) are separate
+  switches, both on by default; the files are local, redacted and user-only. — Recall without a
+  turn log (or the reverse) are both reasonable choices.
+
 ## Deferred
 
-- Persistent history (history.py), Tab completion, real settings dialog content, live Jev status —
-  later stages; Stage 2 only reserves the hooks.
-- history, conversation context — Stage 9.
+- Tab completion, real settings dialog content, live Jev status — later stages.
+- History (from Stage 9): a `history` view/search of saved turns, clearing history from the app,
+  reloading the last session's turns as context, names with spaces in listed output, an answer
+  summary for ask_ai turns (the answer text is not kept).
 - Detector: XDG user-dir names (`xdg-user-dir DOWNLOAD`, localized folder names), fuzzy
   deterministic matching before asking Jev (e.g. a single case-insensitive name hit).
-- Targets (from Stage 7): "open the main one" / "the file I just listed" need recent-turn context
-  (Stage 9); number keys for the chooser (Stage 10); a second rerank pass (skill-suggestion
+- Targets (from Stage 7): number keys for the chooser (Stage 10); a second rerank pass (skill-suggestion
   pattern) if large candidate sets prove noisy; candidates for URLs/bookmarked sites.
 - Jev (from Stage 6): clickable/number-key chooser instead of the text line (Stage 10);
   per-intent act thresholds, pinning `jev-1.13.0`, calibration from jev-decisions.jsonl (Stage 13).
@@ -497,6 +539,5 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   signal rules, homoglyph detection beyond invisible characters.
 - Generator (from Stage 8): generator/Ollama status in the status bar (Stage 10); an
   `openrouter.data_collection: deny` privacy option (free providers may log prompts; denying may
-  leave no free model — needs a live check); recent turns in the generator context (Stage 9);
-  a per-request "explain this proposal" action; pinning a Claude snapshot id.
+  leave no free model — needs a live check); a per-request "explain this proposal" action; pinning a Claude snapshot id.
 - `install.sh`, `run.sh`, `.desktop` — Stage 11.

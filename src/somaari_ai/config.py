@@ -313,6 +313,15 @@ class PrivacyConfig(_Section):
     output_chars: int = Field(default=2000, ge=0, le=20000)
 
 
+class HistoryConfig(_Section):
+    persist: bool = True  # append finished turns (redacted) to history/turns.jsonl
+    save_commands: bool = True  # Up/Down recall across sessions (redacted), like bash_history
+    max_commands: int = Field(default=1000, ge=0, le=100_000)
+    max_turns: int = Field(default=50, ge=1, le=1000)  # kept in memory this session
+    context_turns: int = Field(default=5, ge=0, le=20)  # recent turns AI requests may see
+    context_chars: int = Field(default=1500, ge=0, le=10_000)  # their JSON size budget
+
+
 class LoggingConfig(_Section):
     enabled: bool = True
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
@@ -343,6 +352,7 @@ class AppConfig(_Section):
     generator: GeneratorConfig = Field(default_factory=GeneratorConfig)
     ollama: OllamaConfig = Field(default_factory=OllamaConfig)
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
+    history: HistoryConfig = Field(default_factory=HistoryConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     ui: UiConfig = Field(default_factory=UiConfig)
 

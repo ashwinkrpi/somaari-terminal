@@ -974,7 +974,10 @@ def test_summarise_that_sends_the_last_output_tail(qtbot, window, jev, gen):
     assert sent.startswith("summarise that\n\nOutput of my last command")
     assert "summary-source-line" in sent
     route(qtbot, window, "write a haiku about the sea")
-    assert gen["openrouter"].stream_calls[1]["user"] == "write a haiku about the sea"
+    # Stage 9: recent-turn summaries go along, but the output tail only when referred to.
+    haiku = gen["openrouter"].stream_calls[1]["user"]
+    assert haiku.startswith("write a haiku about the sea\n\nEarlier in this session")
+    assert "<output>" not in haiku
 
 
 def test_stop_abandons_generation(qtbot, window, jev, gen):
@@ -1025,3 +1028,98 @@ def test_gui_thread_not_blocked_by_generator(qtbot, window, jev, gen):
     release.set()
     qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=3000)
     timer.stop()
+
+
+# --- Stage 9: history and conversation context --------------------------------------------------
+
+SECRET = "sk-or-v1-" + "Qw3" * 12
+
+
+def history_dir(home: Path) -> Path:
+    return home / ".local" / "share" / "somaari-ai" / "history"
+
+
+def test_three_turn_conversation(qtbot, window, jev, gen, launches, isolated_home, fake_installed):
+    project = isolated_home / "projects" / "x"
+    project.mkdir(parents=True)
+    for name in ("main.py", "utils.py", "README.md"):
+        (project / name).write_text("")
+
+    type_command(qtbot, window, "cd ~/projects/x")
+    assert window.cwd == project
+
+    jev.result = decision("shell_request", 0.95)
+    gen["openrouter"].replies = [proposal_json("ls *.py", "Lists the Python files.")]
+    text = route(qtbot, window, "show the python files")
+    assert "main.py" in text and "utils.py" in text
+    sent = json.loads(gen["openrouter"].calls[0]["user"])
+    assert sent["current_folder"] == "x"
+    assert sent["recent_turns"] == [
+        {"request": "cd ~/projects/x", "handled_as": "builtin", "folder": "home"}
+    ]
+
+    offered = {}
+
+    def pick_listed_main(ids):
+        labels = jev.target_states[-1]["candidates"]
+        offered.update(labels)
+        return target(next(i for i in ids if labels[i].startswith("main.py")))
+
+    jev.result = decision("open_file", 0.95)
+    jev.target = pick_listed_main
+    route(qtbot, window, "open the main one")
+    state = jev.states[-1]
+    assert [t["request"] for t in state["recent_turns"]] == [
+        "cd ~/projects/x",
+        "show the python files",
+    ]
+    listed_turn = state["recent_turns"][1]
+    assert listed_turn["command"] == "ls *.py" and listed_turn["exit_code"] == 0
+    assert listed_turn["listed_files"] == ["main.py", "utils.py"]
+    assert "listed by the previous request" in offered["c01"]
+    assert launches[-1][0][-1] == str(project / "main.py")
+
+
+def test_turns_saved_redacted_on_close(qtbot, window, isolated_home):
+    run_command(qtbot, window, "echo hello")
+    type_command(qtbot, window, f"export OPENROUTER_API_KEY={SECRET}")
+    window.close()
+    path = history_dir(isolated_home) / "turns.jsonl"
+    qtbot.waitUntil(path.exists, timeout=3000)
+    turns = [json.loads(x) for x in path.read_text().splitlines()]
+    assert [t["input"] for t in turns] == ["echo hello", "export OPENROUTER_API_KEY=[REDACTED]"]
+    assert turns[0]["result"]["exit_code"] == 0 and turns[0]["result"]["head"] == ["hello"]
+    assert SECRET not in path.read_text()
+
+
+def test_command_recall_persists_redacted(qtbot, window, isolated_home):
+    type_command(qtbot, window, "pwd")
+    type_command(qtbot, window, f"export OPENROUTER_API_KEY={SECRET}")
+    path = history_dir(isolated_home) / "commands"
+    qtbot.waitUntil(lambda: path.exists() and path.read_text().count("\n") == 2, timeout=3000)
+    assert SECRET not in path.read_text()
+    window.close()
+    again = MainWindow(AppConfig())
+    qtbot.addWidget(again)
+    assert again.input.history == ["pwd", "export OPENROUTER_API_KEY=[REDACTED]"]
+    qtbot.keyClick(again.input, Qt.Key.Key_Up)
+    assert again.input.text() == "export OPENROUTER_API_KEY=[REDACTED]"
+
+
+def test_history_saving_can_be_off(qtbot, isolated_home, monkeypatch):
+    monkeypatch.chdir(isolated_home)
+    cfg = AppConfig.model_validate({"history": {"persist": False, "save_commands": False}})
+    win = MainWindow(cfg)
+    qtbot.addWidget(win)
+    type_command(qtbot, win, "pwd")
+    type_command(qtbot, win, "help")
+    win.close()
+    assert not history_dir(isolated_home).exists()
+    assert win.input.history == ["pwd", "help"]  # recall still works in the session
+
+
+def test_blocked_ai_command_is_noted_not_run(qtbot, window, jev, gen):
+    shell_request(qtbot, window, jev, gen, "rm -rf ~", text="clean my home folder")
+    turn = window.turns.current
+    assert turn.command == "rm -rf ~" and turn.result.note == "blocked"
+    assert turn.route == "shell_request" and turn.source == "jev"
