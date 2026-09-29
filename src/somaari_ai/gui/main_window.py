@@ -420,12 +420,14 @@ class MainWindow(QMainWindow):
         )
         turns = self._previous_turns()
 
-        def job(ctx: JobContext) -> tuple[router.RouteOutcome, bool]:
+        def job(ctx: JobContext) -> tuple[router.RouteOutcome, bool, tuple[bool, str] | None]:
             state = build_jev_state(text, cwd, env, cfg, apps, recent_turns(turns, cfg))
             gatherer = router.make_gatherer(cwd, env, cfg, apps, recent_paths(turns))
             generator_ok, _ = generator.available()  # config/keys; may probe local Ollama
+            # Why there is none, when Ollama is on (the probe above is cached: no new request).
+            ollama = None if generator_ok else generator.ollama_status()
             outcome = router.route_ai(text, state, client, cfg, gatherer, generator_ok)
-            return outcome, generator_ok
+            return outcome, generator_ok, ollama
 
         worker = Worker(job, name="jev")
         worker.signals.finished.connect(lambda result: self._on_ai_routed(*result, text=text))
@@ -438,9 +440,15 @@ class MainWindow(QMainWindow):
         self._time_step("routing shown")
 
     def _on_ai_routed(
-        self, outcome: router.RouteOutcome, generator_ok: bool = True, text: str = ""
+        self,
+        outcome: router.RouteOutcome,
+        generator_ok: bool = True,
+        ollama: tuple[bool, str] | None = None,
+        text: str = "",
     ) -> None:
         self._time_step("jev")
+        if ollama is not None:
+            self.set_ollama_status(ollama)
         if outcome.kind is router.OutcomeKind.UNAVAILABLE:
             self._note_route("unavailable", "user")
             off = outcome.error_kind in ("disabled", "cloud off")
@@ -467,6 +475,8 @@ class MainWindow(QMainWindow):
             self.output.append_line(line, OutputKind.SYSTEM)
         if ai.gate is Gate.ACT:
             if outcome.no_generator:
+                if ollama is not None and not ollama[0]:
+                    self.output.append_line(ollama[1], OutputKind.WARNING)  # Part E
                 self._show_no_generator(text)
                 return
             if ai.intent is Intent.SHELL:

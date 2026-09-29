@@ -1,7 +1,7 @@
 """Deterministic routing: decide what typed text means without any AI.
 
 detect() tries, in order: builtins → URL → existing path → web search → application → shell.
-None means "can't tell" (Jev handles it from Stage 6). Fast and local: only stat(), which()
+None means "can't tell" (Jev handles it). Fast and local: only stat(), which()
 and at most one directory listing of cwd/home — no network, no recursive scans.
 """
 
@@ -164,7 +164,7 @@ def detect(text: str, ctx: DetectContext) -> RouteDecision | None:
 
 
 def _shell(command: str, reason: str) -> RouteDecision:
-    # source="user": the command is exactly what was typed (Stage 5 treats it as user origin).
+    # source="user": the command is exactly what was typed (security treats it as user origin).
     return RouteDecision(intent=Intent.SHELL, source="user", command=command, reason=reason)
 
 

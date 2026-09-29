@@ -17,7 +17,8 @@ Read this when working on routing, security, AI or the executor. Update it as th
   detector's prefix extractor, else raw text) and help run directly, open_* go to target
   resolution and shell_request/ask_ai to the generator. A Jev answer never becomes a shell
   command by itself. Each decision (redacted input, answer, probabilities, confidence, risk, gate,
-  latency) goes to `logs/jev-decisions.jsonl`. No key / disabled / offline / auth / 429 →
+  latency) goes to `logs/jev-decisions.jsonl`. No key / disabled / `privacy.allow_cloud` off (Jev is
+  a cloud service) / offline / auth / 429 →
   "AI routing unavailable — type a command, path or URL." and status "Jev offline"/"Jev off";
   everything deterministic keeps working.
 - **Target resolution (Stage 7):** a confident open_file/open_directory/open_application intent
@@ -100,7 +101,8 @@ Read this when working on routing, security, AI or the executor. Update it as th
 - **Capability-aware routing:** the Jev job also asks `generator.available()`; without a generator
   a confident shell_request/ask_ai is not routed: "No AI generator available." + a clickable
   chooser (`act:<serial>:search|type|cancel`), and the low-confidence chooser drops "run a
-  command"/"ask AI".
+  command"/"ask AI". When Ollama is enabled and down, its cached probe result (`Ollama not
+  running (<url>).`) is shown above that chooser and in the status bar.
 - **security.validate(command, origin, ctx, ai_risk_hint=False)** is origin-aware and final
   (pure; the only I/O is `which` for pip-in-venv). Verdict = max over findings, allow < confirm < block:
   - hard-block list (both origins, never runs, not even with confirmation): recursive rm/chmod/chown
@@ -128,10 +130,24 @@ Read this when working on routing, security, AI or the executor. Update it as th
   check → `CommandRunner` (executor.py) on the worker pool. stdout and stderr use separate PTYs;
   exit via pidfd, stop via a self-pipe, so nothing polls. Core modules (session, builtins, ansi,
   executor) import no Qt.
-- **Layout:** src/somaari_ai/ (core, router, context), src/somaari_ai/ai/ (jev_questions, jev_client,
-  decision_log, generator, openrouter_client, anthropic_client, ollama_client), prompts/ (LLM
-  prompts: command_generator.txt, answer.txt),
-  src/somaari_ai/gui/. GUI imports core, never the reverse.
+- **Performance (Stage 12):** heavy modules load on first use (TypeSafe SDK, anthropic SDK only
+  on a Claude fallback, httpx2, tree-sitter via `security.warm()` on the worker pool); the Ollama
+  probe runs after the window shows. `--profile` (`profiling.py`) logs startup phases and
+  per-input step timings, never the typed text; `scripts/perf_bench.py` measures them
+  (docs/PERFORMANCE.md).
+- **Acceptance and calibration (Stage 13):** `tests/acceptance/` drives the real `MainWindow`
+  through every Part E row with Jev and the generator faked, recording `security.validate()`
+  verdicts, PTY starts, terminal handoffs and detached launches instead of running them
+  (`accept_helpers.Term`). docs/ACCEPTANCE.md is the manual live checklist.
+  `scripts/calibrate.py` joins `jev-decisions.jsonl` (current `questions_version` only by
+  default) with a hand-labelled CSV and prints accuracy and suggested `router.act/ask_threshold`;
+  it never edits config.
+- **Layout:** src/somaari_ai/ (core, router, context, profiling), src/somaari_ai/ai/ (jev_questions,
+  jev_client, decision_log, generator, openrouter_client, anthropic_client, ollama_client),
+  src/somaari_ai/gui/, prompts/ (LLM prompts: command_generator.txt, answer.txt), scripts/
+  (jev_smoke, generator_smoke, perf_bench, calibrate — dev tools, not imported by the app),
+  tests/ (+ tests/acceptance/). GUI imports core, never the reverse; `app.py` is the only
+  non-GUI module that imports Qt (lazily, to start the window).
 - **Paths:** user config `~/.config/somaari-ai/config.yaml`; data/logs/history `~/.local/share/somaari-ai/`.
   Repo on the dev Pi: `~/code/ai-projects/somaari-ai` — app code and scripts must never depend on this location.
 - **Stack:** Python 3.11+, PySide6 6.8.x (pinned — glibc 2.36 on this Pi), pydantic v2, PyYAML,

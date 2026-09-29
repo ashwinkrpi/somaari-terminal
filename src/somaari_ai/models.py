@@ -60,7 +60,7 @@ class RouteDecision(BaseModel):
 class Gate(StrEnum):
     """What the router does with a Jev answer, by confidence (thresholds: ai/jev_questions.py)."""
 
-    ACT = "act"  # confident: carry the intent out (only web_search/help do so in Stage 6)
+    ACT = "act"  # confident: carry the intent out
     CHOOSE = "choose"  # plausible: show the chooser
     UNSURE = "unsure"  # not confident: say so, show the chooser
 
