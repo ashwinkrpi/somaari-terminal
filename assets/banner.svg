@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400">
+  <title>somaari-ai — a smart terminal for the Raspberry Pi 5</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16181d"/>
+      <stop offset="1" stop-color="#21252b"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.82" cy="0.3" r="0.55">
+      <stop offset="0" stop-color="#61afef" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#61afef" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#abb2bf" fill-opacity="0.06"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="400" rx="20" fill="url(#bg)"/>
+  <rect width="1280" height="400" rx="20" fill="url(#dots)"/>
+  <rect width="1280" height="400" rx="20" fill="url(#glow)"/>
+
+  <!-- left: logo + wordmark -->
+  <g transform="translate(72 96) scale(1.5)">
+    <rect x="2" y="6" width="60" height="52" rx="8" fill="#1e2127" stroke="#3e4451"/>
+    <rect x="2" y="6" width="60" height="10" rx="8" fill="#2c313a"/>
+    <rect x="2" y="12" width="60" height="4" fill="#2c313a"/>
+    <circle cx="10" cy="11" r="2" fill="#e06c75"/>
+    <circle cx="17" cy="11" r="2" fill="#e5c07b"/>
+    <circle cx="24" cy="11" r="2" fill="#98c379"/>
+    <path d="M12 27 L22 35 L12 43" fill="none" stroke="#98c379" stroke-width="4"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="26" y="41" width="14" height="4" rx="2" fill="#abb2bf"/>
+    <path d="M49 22 L51.5 29.5 L59 32 L51.5 34.5 L49 42 L46.5 34.5 L39 32 L46.5 29.5 Z"
+          fill="#61afef"/>
+  </g>
+  <text x="72" y="248" font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif"
+        font-size="64" font-weight="700" fill="#e6e6e6" letter-spacing="-1">somaari<tspan fill="#61afef">-ai</tspan></text>
+  <text x="74" y="294" font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif"
+        font-size="22" fill="#9da5b4">A smart terminal for the Raspberry Pi 5.</text>
+  <text x="74" y="328" font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif"
+        font-size="22" fill="#9da5b4">Type commands or plain English — safely.</text>
+
+  <!-- right: terminal mock -->
+  <g transform="translate(600 64)">
+    <rect width="616" height="272" rx="14" fill="#1e2127" stroke="#3e4451"/>
+    <path d="M0 14 a14 14 0 0 1 14 -14 h588 a14 14 0 0 1 14 14 v22 h-616 z" fill="#2c313a"/>
+    <circle cx="22" cy="18" r="6" fill="#e06c75"/>
+    <circle cx="42" cy="18" r="6" fill="#e5c07b"/>
+    <circle cx="62" cy="18" r="6" fill="#98c379"/>
+    <g font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="17" xml:space="preserve">
+      <text x="24" y="74"><tspan fill="#98c379">pi@raspberrypi</tspan><tspan fill="#abb2bf">:</tspan><tspan fill="#61afef">~</tspan><tspan fill="#abb2bf">$ how much disk is free?</tspan></text>
+      <text x="24" y="102" fill="#7f848e">[AI] intent: shell_request · 96%</text>
+      <text x="24" y="130" fill="#c678dd">[AI via openrouter] proposed: <tspan fill="#e6e6e6">df -h /</tspan></text>
+      <text x="24" y="158" fill="#abb2bf">/dev/nvme0n1p2  469G  61G  388G  14% /</text>
+      <text x="24" y="196"><tspan fill="#98c379">pi@raspberrypi</tspan><tspan fill="#abb2bf">:</tspan><tspan fill="#61afef">~</tspan><tspan fill="#abb2bf">$ open the pdf I downloaded</tspan></text>
+      <text x="24" y="224" fill="#7f848e">[AI] intent: open_file · 94%  target: report.pdf</text>
+      <text x="24" y="252"><tspan fill="#98c379">pi@raspberrypi</tspan><tspan fill="#abb2bf">:</tspan><tspan fill="#61afef">~</tspan><tspan fill="#abb2bf">$ </tspan></text>
+      <rect x="210" y="238" width="10" height="18" fill="#abb2bf"/>
+    </g>
+  </g>
+</svg>

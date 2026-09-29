@@ -85,3 +85,5 @@
 - [2026-09-29] scripts/calibrate.py: decision log + hand-labelled CSV → accuracy by intent/confidence, confident mistakes, suggested act/ask thresholds (prints only; --template writes the CSV to label) — thresholds from data instead of guesses
 - [2026-09-29] docs/ACCEPTANCE.md: manual live checklist in Part E order with expected/what-happened columns — a repeatable desktop sign-off
 - [2026-09-29] Stale "Stage N" comments in models/detector/executor/jev_questions updated; ARCHITECTURE.md brought in line with the code (allow_cloud turns Jev off, Ollama reason, Stage 12/13, layout) — docs match behaviour
+- [2026-09-29] docs/WORKFLOW.md: per-component workflow diagrams (startup, routing, Jev, targets, generator, security, executor, history) — one place to see how a typed line flows through the app
+- [2026-09-29] README rewritten (centred banner, badges, features, usage table, Mermaid overview, collapsible privacy/security/config/troubleshooting) + assets/banner.svg — easier to scan on GitHub; broken screenshot placeholder removed
