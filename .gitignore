@@ -1,19 +1,52 @@
-# secrets
+# Release process (private)
+PUBLIC_RELEASE_PLAN.md
+docs/release-report.md
+
+# Secrets and local config
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+config.local.*
+secrets/
 
-# python
+# Logs, data, and local state
+*.log
+logs/
+*.db
+*.sqlite*
+history/
+.cache/
+
+# Models and large local files
+*.gguf
+*.bin
+models/
+
+# OS and editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Claude Code local files
+.claude/settings.local.json
+
+# Python
 __pycache__/
-*.py[cod]
-*.egg-info/
-build/
-dist/
-
-# venv
+*.pyc
 .venv/
 venv/
-
-# tooling
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+dist/
+build/
+*.egg-info/
+
+# Node
+node_modules/
+coverage/
+
