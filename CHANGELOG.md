@@ -95,3 +95,4 @@
 - [2026-10-04] Side-panel right-click menu opens at the clicked row (it used list coordinates, not the viewport's) — menu appeared a little off
 - [2026-10-04] test_ollama_status_checked_only_when_enabled_and_shown waits for the first probe to finish before firing the timer — it raced the probe's done signal and failed intermittently
 - [2026-10-04] docs/KEYBOARD-SHORTCUTS.md: every keyboard shortcut by area (window, command box, running command, output, side panel, dialogs) plus a keyboard-only walkthrough; linked from README, WORKFLOW, DECISIONS and `help` — one place to look up keys
+- [2026-10-04] scripts/ship.py also bumps the README version badge in the version commit (skipped if there is none) — the badge no longer goes stale

@@ -676,6 +676,10 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   holding only pyproject.toml and `__init__.py`, then push; `minor`/`major`/`X.Y.Z` on request; no
   automatic tags. — A pre-push hook can't add a commit to the push in progress, and a CI bump
   commit would have to be pulled back. The same script (identical file) is used in somaari-disk.
+- 2026-10-04 — The bump commit also sets the README's shields.io badge
+  (`img.shields.io/badge/version-X.Y.Z-…`) to the new version, whatever it showed before. With no
+  README or no badge it is skipped, so the script still works unchanged in somaari-disk. — The
+  badge was edited by hand and went stale (it said 0.1.0 at 1.0.0); the bump knows the version.
 
 ## Side panel: History + Favourites (2026-10-04)
 
