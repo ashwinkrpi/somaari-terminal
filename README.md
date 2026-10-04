@@ -333,6 +333,8 @@ and add `ollama` to `generator.providers`. Otherwise the status bar shows "not r
 ./install.sh --dev
 QT_QPA_PLATFORM=offscreen .venv/bin/pytest          # tests (offscreen, no live AI calls)
 .venv/bin/ruff check . && .venv/bin/ruff format .   # lint + format
+scripts/ship.py                                      # push: patch bump (0.1.0 -> 0.1.1), commit, push
+scripts/ship.py major                                # bigger bump: minor, major (1.0.0) or X.Y.Z
 ```
 
 Built with Python, PySide6, pydantic v2, tree-sitter-bash, the TypeSafe SDK, httpx and the

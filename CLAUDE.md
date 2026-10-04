@@ -10,6 +10,7 @@ Names: app/command/repo/XDG dirs/.desktop = `somaari-ai`; Python package = `soma
 - Run: `./run.sh` · from SSH: `DISPLAY=:0 ./run.sh`
 - Test: `QT_QPA_PLATFORM=offscreen .venv/bin/pytest`
 - Lint: `.venv/bin/ruff check . && .venv/bin/ruff format .`
+- Push: `scripts/ship.py` (never plain `git push`): bumps the patch version, commits "Version X.Y.Z", pushes. `minor`/`major`/`X.Y.Z` for bigger bumps; no tags (tag by hand to release).
 
 ## Must
 - AI output reaches the shell only via security.py. No AI field can lower a verdict.

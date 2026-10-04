@@ -670,6 +670,13 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   sudo/doas/pkexec/su fail; GUI tests record `start_command` instead. — Passwordless sudo is common
   on a Pi, and `sudo reboot` is a test input.
 
+## Versioning (2026-10-04)
+
+- 2026-10-04 — Every push goes through `scripts/ship.py`: patch bump, a "Version X.Y.Z" commit
+  holding only pyproject.toml and `__init__.py`, then push; `minor`/`major`/`X.Y.Z` on request; no
+  automatic tags. — A pre-push hook can't add a commit to the push in progress, and a CI bump
+  commit would have to be pulled back. The same script (identical file) is used in somaari-disk.
+
 ## Deferred
 
 - Full-screen programs (vim, htop, less, `sudo nano`) inside the window: needs a VT emulator
