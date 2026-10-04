@@ -37,9 +37,10 @@ Also understood:
   ~/Downloads, report.pdf                 open with the default app (also `open downloads`)
   search raspberry pi, ? gpio pins        web search (also `search for`, `google`, `look up`)
   open vs code, launch files              start an installed application
-Shell commands run here. Full-screen programs (htop, vim, less, …) and sudo open in a
-separate terminal window.
-Keys: Enter run · Up/Down history · Tab complete · Ctrl+C stop · Ctrl+Shift+C/V copy/paste
+Shell commands run here; sudo asks for its password here, and while a command runs, Enter
+types into it. Full-screen programs (htop, vim, less, …) open in a separate terminal window.
+Keys: Enter run · Up/Down history · Tab complete · Ctrl+C stop · Ctrl+D end input/close
+      Ctrl+Shift+C/V copy/paste
       1–9 on an empty line pick from the last list of choices · Alt+E edit the AI's command"""
 
 

@@ -637,8 +637,39 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   where Jev's top pick in the chooser band is still right ≥ 50 %. All tunable by flags; it prints
   a config snippet and edits nothing.
 
+## Interactive commands: sudo in the window (2026-10-04)
+
+- 2026-10-04 — sudo/doas/su run in the PTY view and ask for the password there; this replaces
+  the 2026-09-27 "privileged → external terminal (hold)" rule. — A second window made debugging
+  and screenshots awkward. The policy check and confirmation before dispatch are unchanged;
+  `terminal.privileged_in_handoff: true` restores the old routing.
+- 2026-10-04 — The stdout PTY is the command's controlling terminal (`TIOCSCTTY` in `preexec_fn`
+  after setsid) and is in cooked mode (ECHO + ICANON). — sudo reads its password from /dev/tty and
+  refuses without one; cooked mode gives terminal echo for typed lines and Ctrl+D as EOF. The
+  preexec function is a single ioctl (no Python locks), which is the safe use of preexec_fn.
+- 2026-10-04 — While a command runs, Enter writes the line to the PTY master (`write_input`)
+  instead of routing it (it used to print "busy"); no prompt echo, history, recall, completion or
+  turn. Lines typed before the PTY exists are buffered. Ctrl+D on an empty line sends `\x04` while
+  a command runs, else closes the window. ROUTING/THINKING still say "busy".
+- 2026-10-04 — Password prompt = slave termios with ECHO off and ICANON on (read via `tcgetattr`
+  on the master after each output flush, plus every 0.2 s only while a prompt is open, to notice
+  it ending silently). The input switches to a masked field that never reaches history, logs or
+  turns. — sudo/su/passwd/`read -s` turn echo off before printing the prompt; raw mode (both off,
+  e.g. sudo's `use_pty` relay) is not a prompt, so apt's output keeps a normal input line.
+- 2026-10-04 — `handoff_reason` looks through sudo/doas/pkexec and their options (reusing
+  security's option table): `sudo nano …`/`sudo -u root htop` still hand off because the view is
+  not a VT emulator. Interactive root shells (`sudo -i/-s`, bare `su`/`pkexec`, `doas -s`) also
+  hand off: what is typed into them would skip the policy check.
+- 2026-10-04 — sudo asks for the password on every command. — Each command gets a new PTY and
+  session, and sudo's timestamp is per tty/session; stricter than one long-lived terminal.
+- 2026-10-04 — tests/conftest.py `no_privileged_commands` makes any test that would really run
+  sudo/doas/pkexec/su fail; GUI tests record `start_command` instead. — Passwordless sudo is common
+  on a Pi, and `sudo reboot` is a test input.
+
 ## Deferred
 
+- Full-screen programs (vim, htop, less, `sudo nano`) inside the window: needs a VT emulator
+  (e.g. pyte) behind the output view — a new dependency; they still hand off to xfce4-terminal.
 - Live Jev status beyond "last call" (no pinging by design).
 - Stage 10: completion of `$VARS`, `~user`, options/subcommands, after `sudo`; a settings editor
   for app aliases, bookmarks and security lists; font/theme applied without restart; a

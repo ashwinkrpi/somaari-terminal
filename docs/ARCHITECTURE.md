@@ -123,9 +123,13 @@ Read this when working on routing, security, AI or the executor. Update it as th
 - **GUI flow for shell commands:** `MainWindow.run_shell(command, origin)` → validate → allow:
   dispatch; confirm: `ConfirmDialog` (window-modal, Cancel default, Enter never approves) → dispatch
   on "Run once"; block: `blocked: …` line + dialog with Close only. Dispatch = external terminal if
-  `result.privileged` or `executor.handoff_reason`, else the PTY executor.
+  `executor.handoff_reason` names a full-screen program (also under sudo) or a root shell
+  (`sudo -i`, `su`), or `result.privileged` with `terminal.privileged_in_handoff`; else the PTY
+  executor. sudo itself runs in the PTY view.
 - **Executor:** PTY + new process group. Stop = SIGINT → SIGTERM → SIGKILL to the group.
-  Full-screen/interactive programs and sudo password prompts hand off to xfce4-terminal.
+  The stdout PTY is the controlling terminal, in cooked mode: while a command runs the input line
+  writes to it (`CommandRunner.write_input`; Ctrl+D = EOF), and a password prompt (echo off, line
+  editing on) masks the input, which is never saved. Full-screen programs hand off to xfce4-terminal.
   Input order in the GUI: builtins.py (simple lines only; per-window `Session` cwd/env) → handoff
   check → `CommandRunner` (executor.py) on the worker pool. stdout and stderr use separate PTYs;
   exit via pidfd, stop via a self-pipe, so nothing polls. Core modules (session, builtins, ansi,

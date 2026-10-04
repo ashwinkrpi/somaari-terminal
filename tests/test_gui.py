@@ -293,12 +293,16 @@ def test_clear_and_exit_builtins(qtbot, window):
     assert not window.isVisible()
 
 
-def test_second_command_refused_while_running(qtbot, window):
+def test_second_line_while_running_is_input_not_a_command(qtbot, window):
+    # Was "refused with busy:" until 2026-10-04; now, like a terminal, a line typed while a
+    # command runs is its input (sudo's password, apt's [Y/n]) and is never routed or run.
     type_command(qtbot, window, "sleep 30")
     type_command(qtbot, window, "echo later")
-    text = window.output.toPlainText()
-    assert "busy: `sleep 30` is still running" in text
-    assert window.input.text() == "echo later"  # kept for when the first one ends
+    qtbot.waitUntil(lambda: "echo later" in window.output.toPlainText(), timeout=3000)  # tty echo
+    lines = window.output.toPlainText().splitlines()
+    assert "later" not in lines and "busy:" not in "\n".join(lines)
+    assert window.input.text() == ""
+    assert window.input.history[-1] == "sleep 30"
 
 
 def test_stop_button_kills_command(qtbot, window):
@@ -545,29 +549,111 @@ def test_confirm_approve_runs(qtbot, window, isolated_home):
     assert not victim.exists()
 
 
-def test_sudo_confirmed_then_handed_off(qtbot, window, handoffs, fake_installed, isolated_home):
+@pytest.fixture
+def started(window, monkeypatch):
+    """Record PTY starts instead of running them (sudo must never run for real in tests)."""
+    calls: list[str] = []
+    monkeypatch.setattr(window, "start_command", calls.append)
+    return calls
+
+
+# Since 2026-10-04 sudo runs in the window (password typed into the input) instead of being
+# handed off to xfce4-terminal: these replace the Stage 5 "confirmed then handed off" tests.
+def test_sudo_confirmed_then_runs_in_window(qtbot, window, handoffs, started, fake_installed):
     type_command(qtbot, window, "sudo reboot")
-    assert handoffs == []  # nothing until approved
+    assert started == [] and handoffs == []  # nothing until approved
     answer_dialog(qtbot, window, approve=True)
-    (args, kwargs) = handoffs[0]
-    assert args[0] == "sudo reboot"
-    assert args[1] == isolated_home
-    assert kwargs["hold"] is True  # keep the terminal open after the password prompt
-    assert "it may ask for a password" in window.output.toPlainText()
-    assert window.run_state is RunState.IDLE
-
-
-def test_sudo_cancelled_not_handed_off(qtbot, window, handoffs, fake_installed):
-    type_command(qtbot, window, "sudo apt update")
-    answer_dialog(qtbot, window, approve=False)
+    assert started == ["sudo reboot"]
     assert handoffs == []
 
 
-def test_nested_sudo_hands_off(qtbot, window, handoffs):
-    # handoff_reason only looks at segment starts; the parsed `privileged` flag catches this.
+def test_sudo_cancelled_runs_nothing(qtbot, window, handoffs, started, fake_installed):
+    type_command(qtbot, window, "sudo apt update")
+    answer_dialog(qtbot, window, approve=False)
+    assert handoffs == [] and started == []
+
+
+def test_nested_sudo_runs_in_window(qtbot, window, handoffs, started):
     window.run_shell("(sudo ls)")
     answer_dialog(qtbot, window, approve=True)
-    assert handoffs and handoffs[0][1]["hold"] is True
+    assert started == ["(sudo ls)"] and handoffs == []
+
+
+def test_privileged_in_handoff_restores_the_terminal(qtbot, isolated_home, handoffs, monkeypatch):
+    monkeypatch.chdir(isolated_home)
+    win = MainWindow(AppConfig.model_validate({"terminal": {"privileged_in_handoff": True}}))
+    qtbot.addWidget(win)
+    win.run_shell("sudo apt update")
+    answer_dialog(qtbot, win, approve=True)
+    (args, kwargs) = handoffs[0]
+    assert args[0] == "sudo apt update"
+    assert kwargs["hold"] is True  # keep the terminal open after the password prompt
+    assert "it may ask for a password" in win.output.toPlainText()
+
+
+@pytest.mark.parametrize(
+    ("command", "why"),
+    [
+        ("sudo nano /etc/hosts", "full-screen/interactive"),
+        ("sudo -u root htop", "full-screen/interactive"),
+        ("sudo -i", "interactive root shell"),
+        ("su", "interactive root shell"),
+    ],
+)
+def test_privileged_full_screen_or_shell_still_hands_off(
+    qtbot, window, handoffs, started, command, why
+):
+    window.run_shell(command)
+    answer_dialog(qtbot, window, approve=True)
+    assert started == []
+    assert handoffs[0][0][0] == command and handoffs[0][1]["hold"] is False
+    assert why in window.output.toPlainText()
+
+
+# --- typing into a running command (stdin, passwords) ---------------------------------------
+
+
+def test_input_goes_to_running_command(qtbot, window):
+    type_command(qtbot, window, "read -r x; echo got:$x")
+    assert window.input.stdin_mode
+    before = window.input.history
+    type_command(qtbot, window, "hello")
+    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=5000)
+    text = window.output.toPlainText()
+    assert "got:hello" in text
+    assert "$ hello" not in text  # not echoed as a prompt line, not routed
+    assert window.input.history == before  # not recalled later
+    assert not window.input.stdin_mode
+
+
+def test_password_prompt_masks_input_and_is_never_shown_or_saved(qtbot, window):
+    type_command(qtbot, window, "stty -echo; printf 'pw: '; read -r p; stty echo; echo len=${#p}")
+    qtbot.waitUntil(lambda: window.input.secret, timeout=5000)
+    assert window.input.echoMode() is window.input.EchoMode.Password
+    type_command(qtbot, window, "hunter2")
+    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=5000)
+    text = window.output.toPlainText()
+    assert "len=7" in text and "hunter2" not in text
+    assert "hunter2" not in window.input.history
+    assert not window.input.secret and window.input.echoMode() is window.input.EchoMode.Normal
+
+
+def test_ctrl_d_ends_input_of_running_command(qtbot, window):
+    type_command(qtbot, window, "cat; echo cat-done")
+    type_command(qtbot, window, "line")
+    qtbot.keyClick(window.input, Qt.Key.Key_D, CTRL)
+    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=5000)
+    assert window.isVisible()  # EOF went to cat, the window stays open
+    assert "line\nline\ncat-done" in window.output.toPlainText()  # echo, then cat's copy
+
+
+def test_no_recall_or_completion_into_running_command(qtbot, window):
+    run_command(qtbot, window, "echo first")
+    type_command(qtbot, window, "sleep 30")
+    qtbot.keyClick(window.input, Qt.Key.Key_Up)
+    assert window.input.text() == ""
+    qtbot.keyClick(window.input, Qt.Key.Key_Tab)
+    assert window.input.text() == ""
 
 
 def test_policy_uses_session_cwd(qtbot, window, isolated_home):

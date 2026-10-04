@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 class WorkerSignals(QObject):
     output = Signal(str, str)  # text, OutputKind value
+    secret = Signal(bool)  # the command started/stopped reading a password (input is masked)
     finished = Signal(object)  # the job's return value (not emitted if cancelled or failed)
     cancelled = Signal()
     failed = Signal(str)  # redacted error message
@@ -45,6 +46,9 @@ class JobContext:
 
     def emit(self, text: str, kind: OutputKind = OutputKind.STDOUT) -> None:
         self._signals.output.emit(text, OutputKind(kind).value)
+
+    def set_secret(self, reading: bool) -> None:
+        self._signals.secret.emit(reading)
 
     def sleep(self, seconds: float) -> bool:
         """Wait up to `seconds`. Returns False (early) if the job was cancelled."""

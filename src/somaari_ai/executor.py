@@ -1,8 +1,10 @@
-"""Run shell commands in a PTY and hand interactive programs off to a real terminal. Linux-only.
+"""Run shell commands in a PTY and hand full-screen programs off to a real terminal. Linux-only.
 
 Every command, typed or AI-generated, passes security.validate() (and a confirmation when
 the verdict asks for one) before it reaches this module. Commands run as `<shell> -c <command>`
-in their own session and process group so Stop can signal everything they started.
+in their own session and process group so Stop can signal everything they started. The stdout
+PTY is the command's controlling terminal, so sudo can ask for its password there and the user
+can type into a running command (CommandRunner.write_input).
 """
 
 from __future__ import annotations
@@ -28,6 +30,8 @@ from enum import StrEnum
 from pathlib import Path
 
 from somaari_ai import openers
+from somaari_ai.security import PRIVILEGE_WRAPPERS, WRAPPER_VALUE_OPTS
+from somaari_ai.security import _skip_options as skip_wrapper_options
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +39,7 @@ READ_SIZE = 65536
 FLUSH_INTERVAL_S = 0.03  # coalesce output so a chatty command can't flood the GUI thread
 FLUSH_BYTES = 65536
 DRAIN_TIMEOUT_S = 0.2  # after the shell exits, how long to wait for the last output
+SECRET_RECHECK_S = 0.2  # while a password is being read: notice echo coming back without output
 
 
 class Stream(StrEnum):
@@ -72,9 +77,32 @@ def resolve_shell(shell: str) -> str:
 def _prepare_slave(fd: int, columns: int, rows: int) -> None:
     attrs = termios.tcgetattr(fd)
     attrs[1] &= ~termios.ONLCR  # oflag: keep \n as \n
-    attrs[3] &= ~(termios.ECHO | termios.ICANON)  # lflag: we never type into it
+    # lflag: cooked mode, like a real terminal: typed lines echo, Ctrl+D (\x04) is end of input.
+    attrs[3] |= termios.ECHO | termios.ICANON
     termios.tcsetattr(fd, termios.TCSANOW, attrs)
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+
+
+def _take_controlling_tty() -> None:
+    """In the child, after setsid: make stdin (the stdout PTY) its controlling terminal.
+
+    sudo/su/doas read passwords from /dev/tty; without one sudo fails ("a terminal is required").
+    Runs between fork and exec, so it does nothing but one ioctl.
+    """
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
+def _reading_secret(fd: int) -> bool:
+    """Echo off but line editing on: someone is reading a password (sudo, su, passwd, read -s).
+
+    Raw mode (echo and line editing both off, e.g. sudo relaying to its own PTY) is not.
+    On Linux, tcgetattr on the master reports the slave's settings.
+    """
+    try:
+        lflag = termios.tcgetattr(fd)[3]
+    except termios.error:
+        return False
+    return not lflag & termios.ECHO and bool(lflag & termios.ICANON)
 
 
 def _group_alive(pgid: int) -> bool:
@@ -93,6 +121,7 @@ def _signal_group(pgid: int, sig: signal.Signals) -> None:
 
 
 OutputFn = Callable[[str, Stream], None]
+SecretFn = Callable[[bool], None]
 
 
 class CommandRunner:
@@ -118,8 +147,11 @@ class CommandRunner:
         self._wake_r, self._wake_w = os.pipe()
         os.set_blocking(self._wake_w, False)
         self._stop_requested = threading.Event()
-        self._lock = threading.Lock()  # guards the wake pipe against use after close
+        self._lock = threading.Lock()  # guards the wake pipe and PTY master against use after close
         self._closed = False
+        self._pty_done = False  # the PTY is closed again: late input is refused
+        self._input_fd: int | None = None  # the stdout PTY master while the command runs
+        self._early_input = bytearray()  # typed before the PTY existed (the run is just starting)
 
     def stop(self) -> None:
         with self._lock:
@@ -133,16 +165,35 @@ class CommandRunner:
     def stop_requested(self) -> bool:
         return self._stop_requested.is_set()
 
-    def run(self, on_output: OutputFn) -> ExecResult:
+    def write_input(self, data: bytes) -> bool:
+        """Type `data` into the running command's terminal (thread-safe, never blocks).
+
+        Input typed just before the command starts is kept and delivered when it does. False once
+        the command has finished, or when the terminal's input buffer is full.
+        """
+        with self._lock:
+            if self._closed or (self._input_fd is None and self._pty_done):
+                return False
+            if self._input_fd is None:
+                self._early_input += data
+                return True
+            try:
+                return os.write(self._input_fd, data) == len(data)
+            except OSError as e:
+                log.info("input not delivered: %s", e.strerror)
+                return False
+
+    def run(self, on_output: OutputFn, on_secret: SecretFn | None = None) -> ExecResult:
+        """Run to the end. `on_secret(True/False)` reports when a password prompt starts/ends."""
         try:
-            return self._run(on_output)
+            return self._run(on_output, on_secret)
         finally:
             with self._lock:
                 self._closed = True
                 os.close(self._wake_r)
                 os.close(self._wake_w)
 
-    def _run(self, on_output: OutputFn) -> ExecResult:
+    def _run(self, on_output: OutputFn, on_secret: SecretFn | None) -> ExecResult:
         shell = resolve_shell(self.shell)
         if not self.cwd.is_dir():
             raise ExecutorError(f"working directory does not exist: {self.cwd}")
@@ -164,6 +215,7 @@ class CommandRunner:
                     env=self.env,
                     start_new_session=True,
                     close_fds=True,
+                    preexec_fn=_take_controlling_tty,  # noqa: PLW1509 (one ioctl, no Python locks)
                 )
             except OSError as e:
                 raise ExecutorError(f"cannot start {shell}: {e.strerror}") from e
@@ -171,9 +223,19 @@ class CommandRunner:
                 os.close(out_slave)
                 os.close(err_slave)
             log.info("started pid %s: %s", proc.pid, self.command)
-            returncode = self._loop(proc, masters, on_output)
+            os.set_blocking(out_master, False)  # write_input must never block the GUI thread
+            with self._lock:
+                self._input_fd = out_master
+                if self._early_input:
+                    with contextlib.suppress(OSError):
+                        os.write(out_master, self._early_input)
+                    self._early_input.clear()
+            returncode = self._loop(proc, masters, on_output, on_secret)
             duration = time.monotonic() - start
         finally:
+            with self._lock:
+                self._input_fd = None
+                self._pty_done = True
             for fd in masters:
                 with contextlib.suppress(OSError):
                     os.close(fd)
@@ -186,8 +248,16 @@ class CommandRunner:
         log.info("pid %s ended: exit %s in %.2fs", proc.pid, returncode, duration)
         return ExecResult(returncode, signal_name, duration, self.stop_requested)
 
-    def _loop(self, proc: subprocess.Popen, masters: dict[int, Stream], on_output: OutputFn) -> int:
+    def _loop(
+        self,
+        proc: subprocess.Popen,
+        masters: dict[int, Stream],
+        on_output: OutputFn,
+        on_secret: SecretFn | None,
+    ) -> int:
         pgid = proc.pid  # start_new_session: the shell leads its own group
+        tty_fd = next(fd for fd, s in masters.items() if s is Stream.STDOUT)
+        secret = False
         decoders = {
             s: codecs.getincrementaldecoder("utf-8")(errors="replace") for s in masters.values()
         }
@@ -209,6 +279,14 @@ class CommandRunner:
             for stream, text in merged:
                 if text:
                     on_output(text, stream)
+            check_secret()
+
+        def check_secret() -> None:
+            # After output, not on a timer: password readers turn echo off before the prompt.
+            nonlocal secret
+            if on_secret is not None and _reading_secret(tty_fd) != secret:
+                secret = not secret
+                on_secret(secret)
 
         sel = selectors.DefaultSelector()
         pidfd = os.pidfd_open(proc.pid)
@@ -229,6 +307,8 @@ class CommandRunner:
                     deadlines.append(escalation[0][0])
                 if exited_at is not None:
                     deadlines.append(exited_at + DRAIN_TIMEOUT_S)
+                if secret:  # `sudo true` prints nothing after the password: still notice it
+                    deadlines.append(now + SECRET_RECHECK_S)
                 timeout = max(0.0, min(deadlines) - now) if deadlines else None
 
                 for key, _ in sel.select(timeout):
@@ -236,6 +316,8 @@ class CommandRunner:
                         fd = key.fd
                         try:
                             data = os.read(fd, READ_SIZE)
+                        except BlockingIOError:  # master is non-blocking (for write_input)
+                            continue
                         except OSError as e:
                             if e.errno != errno.EIO:
                                 raise
@@ -266,6 +348,8 @@ class CommandRunner:
                 now = time.monotonic()
                 if pending and (pending_bytes >= FLUSH_BYTES or (flush_at and now >= flush_at)):
                     flush()
+                elif secret and exited_at is None:
+                    check_secret()
                 while escalation and now >= escalation[0][0]:
                     _, sig = escalation.pop(0)
                     if _group_alive(pgid):
@@ -321,18 +405,44 @@ def _is_assignment(word: str) -> bool:
     return bool(sep) and bool(name) and name[0] in _ASSIGNMENT_PREFIX and name.isidentifier()
 
 
+# Root shells we can't host: what's typed into them would skip the policy check.
+ROOT_SHELL_OPTS = frozenset({"-i", "-s", "--login", "--shell"})
+PRIVILEGED_SHELL = "root shell"
+
+
+def _privileged_shell(wrapper: str, opts: list[str], rest: list[str]) -> bool:
+    if rest:
+        return False
+    if wrapper == "pkexec":
+        return True  # bare pkexec starts a root shell
+    letters = {c for o in opts if o.startswith("-") and not o.startswith("--") for c in o[1:]}
+    return bool(set(opts) & ROOT_SHELL_OPTS or {"i", "s"} & letters)
+
+
 def handoff_reason(
     command: str, programs: Sequence[str], bare_programs: Sequence[str] = ()
 ) -> str | None:
-    """The program that needs a real terminal (or "sudo"), scanning every pipeline segment."""
+    """The program that needs a real terminal, scanning every pipeline segment.
+
+    sudo/doas/pkexec are looked through (`sudo -u root vim` → "vim"); they run here, with the
+    password typed into the window. An interactive root shell (`sudo -i`, `su`) → PRIVILEGED_SHELL.
+    """
     for words in _segments(command):
-        while words and _is_assignment(words[0]):
-            words = words[1:]
+        while words:
+            while words and _is_assignment(words[0]):
+                words = words[1:]
+            if not words or os.path.basename(words[0]) not in PRIVILEGE_WRAPPERS:
+                break
+            wrapper = os.path.basename(words[0])
+            rest, opts, _ = skip_wrapper_options(list(words[1:]), WRAPPER_VALUE_OPTS[wrapper])
+            if _privileged_shell(wrapper, opts, [w for w in rest if w is not None]):
+                return PRIVILEGED_SHELL
+            words = [w for w in rest if w is not None]
         if not words:
             continue
         program = os.path.basename(words[0])
-        if program == "sudo":
-            return "sudo"
+        if program == "su" and not {"-c", "--command"} & set(words[1:]):
+            return PRIVILEGED_SHELL
         if program in programs:
             return program
         if program in bare_programs and len(words) == 1:

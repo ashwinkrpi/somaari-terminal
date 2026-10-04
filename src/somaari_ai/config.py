@@ -88,6 +88,9 @@ class TerminalConfig(_Section):
     handoff_programs_no_args: list[str] = Field(
         default_factory=lambda: ["python", "python3", "bash", "zsh"]
     )
+    # sudo/doas/su run in the window (password typed there). True = open them in
+    # handoff_terminal instead, as before 2026-10-04.
+    privileged_in_handoff: bool = False
     scrollback_lines: int = Field(default=5000, ge=100)
     stop_grace_s: float = Field(default=2.0, gt=0)
 
