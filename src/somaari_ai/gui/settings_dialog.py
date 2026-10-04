@@ -63,6 +63,9 @@ class SettingsDialog(QDialog):
         self.timestamps = QCheckBox("Timestamp each command")
         form.addRow(self.show_decisions)
         form.addRow(self.timestamps)
+        self.panel_commands = QSpinBox()
+        self.panel_commands.setRange(1, 1000)
+        form.addRow("Commands in the History panel", self.panel_commands)
 
         # AI
         form = _form(tabs, "AI")
@@ -160,6 +163,7 @@ class SettingsDialog(QDialog):
         self._config = cfg
         self.show_decisions.setChecked(cfg.ui.show_decisions)
         self.timestamps.setChecked(cfg.ui.timestamps)
+        self.panel_commands.setValue(cfg.history.panel_commands)
         self.jev_enabled.setChecked(cfg.jev.enabled)
         custom = cfg.router.act_threshold is not None or cfg.router.ask_threshold is not None
         act, ask = thresholds(cfg)
@@ -209,6 +213,7 @@ class SettingsDialog(QDialog):
         return {
             "ui.show_decisions": self.show_decisions.isChecked(),
             "ui.timestamps": self.timestamps.isChecked(),
+            "history.panel_commands": self.panel_commands.value(),
             "jev.enabled": self.jev_enabled.isChecked(),
             "router.act_threshold": round(self.act_threshold.value(), 2) if custom else None,
             "router.ask_threshold": round(self.ask_threshold.value(), 2) if custom else None,

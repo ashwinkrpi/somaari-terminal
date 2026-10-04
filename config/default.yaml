@@ -265,6 +265,7 @@ history:
   max_turns: 50             # turns kept in memory this session
   context_turns: 5          # recent turns AI requests may see ("open the main one")
   context_chars: 1500       # size budget for those turns; oldest dropped first
+  panel_commands: 50        # recent commands listed in the side panel's History tab
 
 logging:
   enabled: true
@@ -278,3 +279,4 @@ ui:
   theme: dark
   show_decisions: true      # full [AI] block: intent, confidence %, query/target; false = one line
   timestamps: false         # [HH:MM:SS] before each command line
+  side_panel: true          # History/Favourites panel on the right (Ctrl+B toggles)

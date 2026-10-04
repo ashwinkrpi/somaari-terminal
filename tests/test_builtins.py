@@ -215,3 +215,16 @@ def test_split_words(line, words):
 
 def test_split_words_unterminated_quote_needs_shell():
     assert split_words("cd 'abc", {}, Path("/")) is None
+
+
+def test_help_lists_keyboard_navigation(session):
+    text = "\n".join(t for t, _ in run_builtin("help", session).lines)
+    for keys in (
+        "Alt+R run",
+        "Ctrl+2 History",
+        "Ctrl+3 Favourites",
+        "F6 switch",
+        "F2 edit",
+        "docs/KEYBOARD-SHORTCUTS.md",
+    ):
+        assert keys in text

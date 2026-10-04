@@ -123,6 +123,15 @@ the rest.
   shell command…). Click one, or press its number on an empty line.
 - **Alt+E** puts the last AI proposal into the input so you can edit it.
 - **Tab** completes commands and file names.
+- The **side panel** (right; **Ctrl+B** or **Panel** toggles it) has two tabs. *History* lists
+  recent commands (`history.panel_commands`, default 50). *Favourites* holds the ones you keep.
+  Click a command to put it in the input; double-click or Enter runs it, through the same safety
+  checks as a typed command. Mark favourites with ★ or right-click, and add, edit, delete or
+  reorder them in the Favourites tab.
+- **Keyboard only:** everything works without a mouse. The main keys are **Alt+R** run ·
+  **Alt+S** stop · **Ctrl+,** settings · **Ctrl+B** panel · **Ctrl+2**/**Ctrl+3** History/Favourites
+  · **Ctrl+1** or **Esc** back to the command box · **F6** switch. Every shortcut is listed in
+  [docs/KEYBOARD-SHORTCUTS.md](docs/KEYBOARD-SHORTCUTS.md) (`help` shows a short version).
 - **Settings** (bottom right) edits display, AI, privacy and app options.
 - The status bar shows Jev, the generator that answered last, Ollama (checked only when enabled)
   and the current folder. It never pings cloud services.
@@ -152,6 +161,7 @@ flowchart LR
 
 Full walkthroughs: [docs/WORKFLOW.md](docs/WORKFLOW.md) (component flows) ·
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (design and rules) ·
+[docs/KEYBOARD-SHORTCUTS.md](docs/KEYBOARD-SHORTCUTS.md) (every key) ·
 [docs/DECISIONS.md](docs/DECISIONS.md) · [docs/BUILD-PLAN.md](docs/BUILD-PLAN.md).
 
 ## 🔒 Privacy

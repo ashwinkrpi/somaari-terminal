@@ -15,7 +15,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QFontMetrics, QGuiApplication
 
 from somaari_ai.ai.jev_client import JevBadResponse, JevOffline
-from somaari_ai.config import AppConfig
+from somaari_ai.config import AppConfig, get_config
 from somaari_ai.gui import main_window as main_window_mod
 from somaari_ai.gui.main_window import AiStatus, MainWindow, RunState
 from somaari_ai.gui.terminal_view import OutputKind, format_prompt, resolve_font
@@ -1484,6 +1484,9 @@ def test_ollama_status_checked_only_when_enabled_and_shown(qtbot, isolated_home,
     assert win._status_timer.interval() >= 60_000  # at most once a minute
     qtbot.waitUntil(lambda: win.ollama_label.text() == "Ollama not running", timeout=3000)
     assert win.gen_label.text() == "Generator: none available"
+    # The probe's `done` (clears _ollama_checking) can land just after `finished`; a tick before
+    # then is skipped by design, so wait for it rather than racing it.
+    qtbot.waitUntil(lambda: not win._ollama_checking, timeout=3000)
     probe.ok = True
     win._status_timer.timeout.emit()
     qtbot.waitUntil(lambda: win.ollama_label.text() == "Ollama: ok", timeout=3000)
@@ -1650,3 +1653,176 @@ def test_stop_ends_an_ai_timing(qtbot, window, jev, profile_out):
     release.set()
     qtbot.wait(200)  # the abandoned lookup finishing late adds nothing
     assert len(input_lines(profile_out)) == 1
+
+
+# --- side panel: History + Favourites ----------------------------------------------------------
+
+
+def favourites_file(home):
+    return home / ".local" / "share" / "somaari-ai" / "favourites.json"
+
+
+def add_favourite(window, command):
+    window.favourites.add(command)
+    window.panel.refresh_favourites()
+
+
+def test_panel_lists_commands_as_they_run(qtbot, window):
+    assert not window.panel.isHidden() and window.panel_button.isChecked()
+    run_command(qtbot, window, "echo one")
+    run_command(qtbot, window, "echo two")
+    assert window.panel.history_commands()[:2] == ["echo two", "echo one"]
+
+
+def test_panel_limit_from_config(qtbot, isolated_home, monkeypatch):
+    monkeypatch.chdir(isolated_home)
+    win = MainWindow(AppConfig.model_validate({"history": {"panel_commands": 2}}))
+    qtbot.addWidget(win)
+    win.input.set_history(["a", "b", "c"])
+    win.panel.set_history(win.input.history)
+    assert win.panel.history_commands() == ["c", "b"]
+    win.apply_config(AppConfig.model_validate({"history": {"panel_commands": 1}}))
+    assert win.panel.history_commands() == ["c"]
+
+
+def test_click_inserts_into_input(qtbot, window):
+    window.panel.insert_requested.emit("git status")
+    assert window.input.text() == "git status"
+    assert window.run_state is RunState.IDLE and "git status" not in window.output.toPlainText()
+
+
+def test_double_click_runs_like_typed_input(qtbot, window):
+    add_favourite(window, "echo from-favourite")
+    window.panel.tabs.setCurrentIndex(1)
+    qtbot.waitExposed(window)  # clicks are routed by position once the window is laid out
+    lst = window.panel.fav_list
+    rect = lst.visualItemRect(lst.item(0))
+    # A real double-click starts with a press; QTest's mouseDClick sends only the DblClick event,
+    # which item views ignore without a press on the same row first.
+    qtbot.mouseClick(lst.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+    assert window.input.text() == "echo from-favourite"  # the click alone only inserts
+    qtbot.mouseDClick(lst.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+    qtbot.waitUntil(lambda: "\nfrom-favourite\n" in window.output.toPlainText(), timeout=5000)
+    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=5000)
+    assert window.input.history[-1] == "echo from-favourite"  # recalled like typed input
+    assert window.panel.history_commands()[0] == "echo from-favourite"
+
+
+def test_run_from_panel_still_asks_before_risky_commands(qtbot, window, isolated_home):
+    victim = isolated_home / "victim"
+    victim.mkdir()
+    window.run_from_panel("rm -rf victim")
+    answer_dialog(qtbot, window, approve=False)
+    assert victim.is_dir()
+
+
+def test_run_from_panel_never_types_into_a_running_command(qtbot, window):
+    type_command(qtbot, window, "sleep 5")
+    qtbot.waitUntil(lambda: window.input.stdin_mode, timeout=3000)
+    window.run_from_panel("echo nope")
+    assert window.input.text() == ""
+    assert "not inserted" in window.output.toPlainText()
+
+
+def test_favourites_are_saved_off_the_gui_thread(qtbot, window, isolated_home):
+    window.panel.toggle_favourite("docker ps -a")
+    path = favourites_file(isolated_home)
+    qtbot.waitUntil(path.exists, timeout=3000)
+    assert json.loads(path.read_text()) == [{"name": "", "command": "docker ps -a"}]
+    again = MainWindow(AppConfig())
+    qtbot.addWidget(again)
+    assert [f.command for f in again.favourites.items] == ["docker ps -a"]
+
+
+def test_ctrl_b_toggles_and_remembers_the_panel(qtbot, window, isolated_home):
+    config_file = isolated_home / ".config" / "somaari-ai" / "config.yaml"
+    qtbot.keyClick(window.input, Qt.Key.Key_B, CTRL)
+    assert window.panel.isHidden() and not window.panel_button.isChecked()
+    qtbot.waitUntil(lambda: config_file.exists() and "side_panel" in config_file.read_text())
+    again = MainWindow(get_config())
+    qtbot.addWidget(again)
+    assert again.panel.isHidden()
+    qtbot.mouseClick(window.panel_button, Qt.MouseButton.LeftButton)
+    assert not window.panel.isHidden()
+
+
+# --- keyboard: button shortcuts and moving between the command box and the panel ----------------
+
+ALT = Qt.KeyboardModifier.AltModifier
+
+
+def test_alt_r_runs_the_input(qtbot, window):
+    qtbot.keyClicks(window.input, "echo alt-r")
+    qtbot.keyClick(window.input, Qt.Key.Key_R, ALT)
+    qtbot.waitUntil(lambda: "\nalt-r\n" in window.output.toPlainText(), timeout=5000)
+
+
+def test_alt_s_stops_a_running_command(qtbot, window):
+    type_command(qtbot, window, "sleep 5")
+    qtbot.waitUntil(lambda: window.run_state is RunState.RUNNING, timeout=3000)
+    with qtbot.waitSignal(window.stop_requested, timeout=2000):
+        qtbot.keyClick(window.input, Qt.Key.Key_S, ALT)
+    qtbot.waitUntil(lambda: window.run_state is RunState.IDLE, timeout=5000)
+
+
+def test_settings_keys(qtbot, window):
+    qtbot.keyClick(window.input, Qt.Key.Key_Comma, CTRL)
+    assert window.settings_dialog is not None and window.settings_dialog.isVisible()
+    window.settings_dialog.reject()
+    qtbot.keyClick(window.input, Qt.Key.Key_T, ALT)  # mnemonic = animated click, ~100 ms later
+    qtbot.waitUntil(window.settings_dialog.isVisible, timeout=2000)
+    window.settings_dialog.reject()
+
+
+def test_alt_p_toggles_the_panel(qtbot, window):
+    qtbot.keyClick(window.input, Qt.Key.Key_P, ALT)  # mnemonic = animated click, ~100 ms later
+    qtbot.waitUntil(window.panel.isHidden, timeout=2000)
+    assert not window.panel_button.isChecked()
+    qtbot.keyClick(window.input, Qt.Key.Key_P, ALT)
+    qtbot.waitUntil(lambda: not window.panel.isHidden(), timeout=2000)
+    assert window.panel_button.isChecked()
+
+
+def test_ctrl_2_3_1_move_between_areas(qtbot, window):
+    qtbot.waitExposed(window)
+    window.input.set_history(["ls"])
+    window.panel.set_history(window.input.history)
+    add_favourite(window, "uptime")
+    qtbot.keyClick(window.input, Qt.Key.Key_B, CTRL)  # hidden: Ctrl+2 shows it again
+    assert window.panel.isHidden()
+    qtbot.keyClick(window.input, Qt.Key.Key_2, CTRL)
+    assert not window.panel.isHidden() and window.panel.history_list.hasFocus()
+    qtbot.keyClick(window.panel.history_list, Qt.Key.Key_3, CTRL)
+    assert window.panel.fav_list.hasFocus()
+    assert window.panel.fav_list.currentItem().data(Qt.ItemDataRole.UserRole) == "uptime"
+    qtbot.keyClick(window.panel.fav_list, Qt.Key.Key_1, CTRL)
+    assert window.input.hasFocus()
+    qtbot.keyClick(window.input, Qt.Key.Key_3, CTRL)
+    qtbot.keyClick(window.panel.fav_list, Qt.Key.Key_Escape)
+    assert window.input.hasFocus()
+
+
+def test_f6_cycles(qtbot, window):
+    qtbot.waitExposed(window)
+    window.input.setFocus()
+    qtbot.keyClick(window.input, Qt.Key.Key_F6)
+    assert window.panel.history_list.hasFocus()
+    qtbot.keyClick(window.panel.history_list, Qt.Key.Key_F6, Qt.KeyboardModifier.ShiftModifier)
+    assert window.input.hasFocus()
+    window.toggle_panel()  # hidden: F6 stays in the command box
+    qtbot.keyClick(window.input, Qt.Key.Key_F6)
+    assert window.input.hasFocus()
+
+
+def test_keyboard_insert_then_run_a_favourite(qtbot, window):
+    qtbot.waitExposed(window)
+    add_favourite(window, "echo by-keyboard")
+    qtbot.keyClick(window.input, Qt.Key.Key_3, CTRL)
+    lst = window.panel.fav_list
+    qtbot.keyClick(lst, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+    assert window.input.text() == "echo by-keyboard" and window.input.hasFocus()
+    assert window.run_state is RunState.IDLE
+    window.input.clear()
+    qtbot.keyClick(window.input, Qt.Key.Key_3, CTRL)
+    qtbot.keyClick(lst, Qt.Key.Key_Return)
+    qtbot.waitUntil(lambda: "\nby-keyboard\n" in window.output.toPlainText(), timeout=5000)

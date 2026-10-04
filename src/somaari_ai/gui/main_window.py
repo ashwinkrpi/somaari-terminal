@@ -13,7 +13,8 @@ While a command runs, the input types into it (masked while it reads a password,
 Each submitted line is a history.Turn: how it was routed and a short result summary. Jev, the
 generator and `open …` target resolution see the recent turns via context.py (summaries only),
 so "open the main one" after "show the python files" can work. Finished turns and command
-recall are saved (redacted) on the worker pool.
+recall are saved (redacted) on the worker pool. The side panel (History/Favourites) only fills
+the input or submits it like typed input; it has no path of its own to the shell.
 
 Choosers (open targets, low confidence, no generator) are clickable lines that also answer to
 the number keys on an empty input; each only acts on its own options and expires with the next
@@ -30,9 +31,17 @@ from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, Signal
-from PySide6.QtGui import QCloseEvent, QHideEvent, QShowEvent
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QCloseEvent,
+    QGuiApplication,
+    QHideEvent,
+    QKeySequence,
+    QShortcut,
+    QShowEvent,
+)
 from PySide6.QtWidgets import (
+    QApplication,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -55,7 +64,7 @@ from somaari_ai.ai.generator import (
 from somaari_ai.ai.jev_client import JevClient, jev_available
 from somaari_ai.builtins import Action, BuiltinResult, run_builtin
 from somaari_ai.candidates import Candidate
-from somaari_ai.config import AppConfig, app_paths, get_config
+from somaari_ai.config import AppConfig, ConfigError, app_paths, get_config, save_user_settings
 from somaari_ai.context import (
     build_generator_context,
     build_jev_state,
@@ -71,8 +80,10 @@ from somaari_ai.executor import (
     handoff_reason,
     launch_in_terminal,
 )
+from somaari_ai.favourites import FAVOURITES_FILE, Favourites
 from somaari_ai.gui.confirm_dialog import ConfirmDialog
 from somaari_ai.gui.settings_dialog import SettingsDialog
+from somaari_ai.gui.side_panel import SidePanel
 from somaari_ai.gui.terminal_view import (
     THEMES,
     CommandInput,
@@ -105,6 +116,7 @@ ACTION_SCHEME = "act"  # action choosers: act:<serial>:<router.ChooserOption.act
 EDIT_SCHEME = "edit"  # edit:<serial> puts that AI proposal into the input
 STATUS_CHECK_MS = 60_000  # the Ollama probe timer (only when enabled and the window is shown)
 MAX_COMPLETIONS_SHOWN = 100
+PANEL_WIDTH = 280  # the History/Favourites panel's starting width (px; the user can drag it)
 
 
 class RunState(StrEnum):
@@ -140,6 +152,8 @@ class MainWindow(QMainWindow):
         ui = self._config.ui
         self.setWindowTitle("somaari-ai")
         self.resize(900, 560)
+        # Before any child exists: sizes (e.g. the side panel's button row) use the theme.
+        self._apply_theme(ui.theme)
 
         self._user = current_user()
         self._host = current_host()
@@ -175,6 +189,8 @@ class MainWindow(QMainWindow):
         self.command_history = CommandHistory(
             history_dir / COMMANDS_FILE if hist.save_commands else None, hist.max_commands
         )
+        self.favourites = Favourites(app_paths().data_dir / FAVOURITES_FILE)
+        self.favourites.load()  # small file, read once
 
         font = resolve_font(ui.font_family, ui.font_size)
         self.output = TerminalView(ui.theme, self._config.terminal.scrollback_lines)
@@ -186,9 +202,20 @@ class MainWindow(QMainWindow):
         self.input.setFont(font)
         self.input.setMinimumWidth(260)  # long cwd prompts must not squeeze the input away
         self.output.set_key_target(self.input)
-        self.run_button = QPushButton("Run")
-        self.stop_button = QPushButton("Stop")
-        self.settings_button = QPushButton("Settings")
+        # "&" = underlined mnemonic (Alt+letter). Alt+E is taken by the input (edit proposal).
+        self.run_button = QPushButton("&Run")
+        self.run_button.setToolTip("Run the command (Enter or Alt+R)")
+        self.stop_button = QPushButton("&Stop")
+        self.stop_button.setToolTip("Stop the running command (Ctrl+C or Alt+S)")
+        self.settings_button = QPushButton("Se&ttings")
+        self.settings_button.setToolTip("Settings (Ctrl+, or Alt+T)")
+        self.panel_button = QPushButton("&Panel ◨")
+        self.panel_button.setCheckable(True)
+        self.panel_button.setToolTip(
+            "Show or hide History and Favourites (Ctrl+B or Alt+P)\n"
+            "Ctrl+2 History · Ctrl+3 Favourites · Ctrl+1 or Esc back here · F6 switch"
+        )
+        self.panel = SidePanel(self.favourites, hist.panel_commands, self)
         self.status_label = QLabel()
         self.ai_label = QLabel()
         self.gen_label = QLabel()
@@ -216,7 +243,26 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.gen_label)
         bar.addWidget(self.ollama_label)
         bar.addWidget(self.cwd_label, 1)
+        bar.addPermanentWidget(self.panel_button)
         bar.addPermanentWidget(self.settings_button)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.panel)
+        # Only takes effect once the window is laid out; before show() it is ignored.
+        QTimer.singleShot(
+            0, lambda: self.resizeDocks([self.panel], [PANEL_WIDTH], Qt.Orientation.Horizontal)
+        )
+        self.panel.setVisible(ui.side_panel)
+        self.panel_button.setChecked(ui.side_panel)
+        # Window-wide keys. Tab in the input is completion, so F6 / Ctrl+1–3 move between areas.
+        for keys, slot in (
+            ("Ctrl+B", self.toggle_panel),
+            ("Ctrl+,", self.open_settings),
+            ("Ctrl+1", self.focus_input),
+            ("Ctrl+2", lambda: self.focus_panel(0)),
+            ("Ctrl+3", lambda: self.focus_panel(1)),
+            ("F6", self.cycle_focus),
+            ("Shift+F6", self.cycle_focus),  # two areas: back = forward
+        ):
+            QShortcut(QKeySequence(keys), self).activated.connect(slot)
 
         self.input.submitted.connect(self._on_submit)
         self.input.stop_requested.connect(self.stop_requested)
@@ -232,12 +278,19 @@ class MainWindow(QMainWindow):
         self.input.max_history = hist.max_commands
         self.input.set_history(self.command_history.load())  # small file, read once
         self.input.history_added.connect(self._save_command)
+        self.input.history_added.connect(lambda _: self.panel.set_history(self.input.history))
+        self.panel.set_history(self.input.history)
+        self.panel.insert_requested.connect(self.insert_command)
+        self.panel.run_requested.connect(self.run_from_panel)
+        self.panel.copy_requested.connect(lambda text: QGuiApplication.clipboard().setText(text))
+        self.panel.changed.connect(self._save_favourites)
+        self.panel.leave_requested.connect(self.focus_input)
+        self.panel_button.clicked.connect(lambda: self.toggle_panel())
         self.run_button.clicked.connect(lambda: self.input.submit())
         self.stop_button.clicked.connect(lambda: self.stop_requested.emit())
         self.stop_requested.connect(self._on_stop)
         self.settings_button.clicked.connect(self.open_settings)
 
-        self._apply_theme(ui.theme)
         self.set_cwd(self.session.cwd)
         self.set_run_state(RunState.IDLE)
         self.set_ai_status(self._initial_ai_status())
@@ -1038,6 +1091,7 @@ class MainWindow(QMainWindow):
         self.jev = JevClient(cfg)
         self.generator = Generator(cfg)
         self._output_tail.limit = cfg.privacy.output_chars
+        self.panel.set_limit(cfg.history.panel_commands)
         if not cfg.privacy.output_chars:
             self._output_tail.reset()
         self.set_ai_status(self._initial_ai_status())
@@ -1138,6 +1192,76 @@ class MainWindow(QMainWindow):
         if saver.path is not None:
             self.pool.start(Worker(lambda ctx: saver.append(command), name="history"))
 
+    # --- side panel ------------------------------------------------------------------------
+
+    def toggle_panel(self) -> None:
+        """Ctrl+B / Panel button: show or hide History + Favourites; remembered in config."""
+        show = self.panel.isHidden()
+        self.panel.setVisible(show)
+        self.panel_button.setChecked(show)
+        if not show:
+            self.input.setFocus()
+
+        def save(ctx: JobContext) -> None:
+            try:
+                save_user_settings({"ui.side_panel": show})
+            except ConfigError as e:
+                log.warning("could not save the panel setting: %s", e)
+
+        self.pool.start(Worker(save, name="settings"))
+
+    def focus_input(self) -> None:
+        """Ctrl+1 / Esc in the panel: back to the command box."""
+        self.input.setFocus()
+
+    def focus_panel(self, tab: int) -> None:
+        """Ctrl+2 (History) / Ctrl+3 (Favourites): shown if hidden, its list focused."""
+        if self.panel.isHidden():
+            self.toggle_panel()
+        self.panel.focus_tab(tab)
+
+    def cycle_focus(self) -> None:
+        """F6: command box ↔ the panel's current tab (just the box while the panel is hidden)."""
+        focus = QApplication.focusWidget()
+        in_panel = focus is not None and self.panel.isAncestorOf(focus)
+        if in_panel or self.panel.isHidden():
+            self.focus_input()
+        else:
+            self.panel.focus_tab(self.panel.tabs.currentIndex())
+
+    def insert_command(self, command: str) -> None:
+        """A panel row clicked: the command goes into the input, to edit or run."""
+        if self.input.stdin_mode:
+            self.output.append_line(
+                f"`{self._job_command}` is running — not inserted (it would be typed into it)",
+                OutputKind.WARNING,
+            )
+            return
+        self.input.setText(command)
+        self.input.setFocus()
+
+    def run_from_panel(self, command: str) -> None:
+        """A panel row double-clicked: submitted exactly like typed input (router → security).
+
+        Busy: the command is only inserted (never while a command takes input).
+        """
+        if self.input.stdin_mode or self._job is not None:
+            self.insert_command(command)
+            if not self.input.stdin_mode:
+                self.output.append_line(
+                    f"busy: `{self._job_command}` is still running — press Enter when it ends",
+                    OutputKind.WARNING,
+                )
+            return
+        self.input.setText(command)
+        self.input.submit()
+        self.input.setFocus()
+
+    def _save_favourites(self) -> None:
+        version, items = self.favourites.snapshot()
+        store = self.favourites
+        self.pool.start(Worker(lambda ctx: store.save(version, items), name="favourites"))
+
     # --- look ------------------------------------------------------------------------------
 
     def _apply_theme(self, theme: str) -> None:
@@ -1157,5 +1281,19 @@ class MainWindow(QMainWindow):
             }}
             QPushButton:disabled {{ color: {c[OutputKind.SYSTEM]}; }}
             QStatusBar QLabel {{ padding: 0 8px; }}
+            QListWidget, QTabWidget::pane {{ border: 1px solid {c["border"]}; }}
+            QListWidget::item:selected {{ background: {c["input_background"]}; }}
+            QTabBar::tab {{
+                background: {c["background"]}; border: 1px solid {c["border"]};
+                padding: 3px 10px;
+            }}
+            QTabBar::tab:selected {{ background: {c["input_background"]}; }}
+            QPushButton:checked {{ border-color: {c[OutputKind.PROMPT]}; }}
+            QDockWidget QPushButton {{ padding: 3px 6px; }}
+            QLabel#error {{ color: {c[OutputKind.WARNING]}; }}
+            QLabel#note {{ color: {c[OutputKind.SYSTEM]}; }}
+            QLineEdit:focus, QListWidget:focus, QPushButton:focus, QTabBar::tab:focus {{
+                border: 1px solid {c[OutputKind.PROMPT]};
+            }}
             """
         )

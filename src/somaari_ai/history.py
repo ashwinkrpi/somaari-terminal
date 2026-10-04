@@ -229,7 +229,7 @@ class TurnHistory:
         path = self._directory / TURNS_FILE
         with self._lock:
             try:
-                _private_dir(self._directory)
+                private_dir(self._directory)
                 if path.exists() and path.stat().st_size > MAX_TURNS_FILE_BYTES:
                     path.replace(path.with_name(TURNS_FILE + ".1"))
                 _append(path, line)
@@ -284,7 +284,7 @@ class CommandHistory:
         line = clip(redact_text(" ".join(command.split("\n")).strip()), MAX_INPUT_CHARS)
         with self._lock:
             try:
-                _private_dir(self.path.parent)
+                private_dir(self.path.parent)
                 _append(self.path, line + "\n")
             except OSError as e:
                 log.warning("could not save command history: %s", e.strerror or e)
@@ -303,7 +303,7 @@ class CommandHistory:
                 log.warning("could not trim command history: %s", e.strerror or e)
 
 
-def _private_dir(directory: Path) -> None:
+def private_dir(directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
 
 

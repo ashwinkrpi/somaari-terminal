@@ -348,6 +348,7 @@ class HistoryConfig(_Section):
     max_turns: int = Field(default=50, ge=1, le=1000)  # kept in memory this session
     context_turns: int = Field(default=5, ge=0, le=20)  # recent turns AI requests may see
     context_chars: int = Field(default=1500, ge=0, le=10_000)  # their JSON size budget
+    panel_commands: int = Field(default=50, ge=1, le=1000)  # recent commands in the side panel
 
 
 class LoggingConfig(_Section):
@@ -368,6 +369,7 @@ class UiConfig(_Section):
     theme: Literal["dark", "light"] = "dark"
     show_decisions: bool = True  # full [AI] block (intent, %, query/target); false = one line
     timestamps: bool = False  # [HH:MM:SS] before each echoed command line
+    side_panel: bool = True  # History/Favourites panel shown (Ctrl+B / Panel button toggle)
 
 
 class AppConfig(_Section):

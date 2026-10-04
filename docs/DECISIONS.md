@@ -677,11 +677,54 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   automatic tags. — A pre-push hook can't add a commit to the push in progress, and a CI bump
   commit would have to be pulled back. The same script (identical file) is used in somaari-disk.
 
+## Side panel: History + Favourites (2026-10-04)
+
+- 2026-10-04 — A right-hand QDockWidget (no title bar, not movable or floatable) with History and
+  Favourites tabs; Ctrl+B and a checkable "Panel" button toggle it, and `ui.side_panel` remembers the
+  choice (saved via `save_user_settings` on the worker pool). History = `CommandInput.history`
+  newest first, de-duplicated, at most `history.panel_commands` (50). — Chosen with the user from a
+  mock (right side; click inserts, double-click/Enter runs).
+- 2026-10-04 — A panel row never runs anything itself. Double-click/Enter put the text in the
+  input and call `CommandInput.submit()`, so it is recalled, routed, policy-checked and confirmed
+  exactly like typed input. While a command is running and takes input, rows are neither inserted
+  nor run (the text would go to that command's stdin). While routing/thinking, they are only
+  inserted.
+- 2026-10-04 — Favourites live in `~/.local/share/somaari-ai/favourites.json`: a JSON list of
+  `{name, command}` (pydantic, extra fields forbidden), 0600 in a 0700 dir. It is loaded once and
+  rewritten whole from a versioned snapshot on the worker pool, so an older snapshot never
+  overwrites a newer one. — It is small user data, not config: the settings dialog rewrites
+  config.yaml without comments. No database.
+- 2026-10-04 — A favourite whose command or name redaction would change is refused, not saved
+  redacted; commands containing `[REDACTED]` (recalled from saved history) are refused too. — A
+  redacted command no longer works, and secrets are never persisted. Load drops rows that fail
+  the same checks.
+- 2026-10-04 — The window stylesheet is applied before any child widget is created. — Layouts
+  cached size hints computed without it, so the panel's button row (style default ~80 px per
+  button) forced a 436 px panel and widened the window.
+- 2026-10-04 — Keyboard-only use. Main buttons have mnemonics (&Run, &Stop, Se&ttings, &Panel →
+  Alt+R/S/T/P), plus Ctrl+, for settings. Ctrl+1/2/3 jump to the command box, History or
+  Favourites (opening the panel), and F6/Shift+F6 switch areas. — Tab in the command box is
+  completion, so it can't move focus out; F6 is the usual "next pane" key. The panel buttons get
+  no mnemonics because Alt+E is "edit the AI's command" and Alt+letter shortcuts beat the input's
+  own key handling. They have list keys instead: Enter run, Shift+Enter insert, Insert/`*` ★,
+  Insert/F2/Delete/Ctrl+↑↓ for favourites, Menu/Shift+F10 row menu, Ctrl+F filter.
+  The full list is in [KEYBOARD-SHORTCUTS.md](KEYBOARD-SHORTCUTS.md); keep it in step with the
+  code and `help`.
+- 2026-10-04 — Esc is not a QShortcut: lists, filters and buttons leave it unhandled, and it bubbles
+  up to `SidePanel.keyPressEvent`. There, a filter with text is cleared; otherwise focus goes back to
+  the command box. — A panel-wide shortcut would run before the filter could clear itself. A
+  `:focus` accent border (prompt colour) shows where the keyboard is, because the stylesheet
+  replaces the native focus frame.
+- 2026-10-04 — Row menus are shown via `SidePanel.popup_menu()`. — Tests patch it on the instance;
+  patching `QMenu.exec` on the class doesn't reach PySide's C++ method, and a real popup blocks.
+
 ## Deferred
 
 - Full-screen programs (vim, htop, less, `sudo nano`) inside the window: needs a VT emulator
   (e.g. pyte) behind the output view — a new dependency; they still hand off to xfce4-terminal.
 - Live Jev status beyond "last call" (no pinging by design).
+- Side panel (2026-10-04): drag-and-drop reordering, favourite folders/tags, import/export,
+  per-favourite working directory, clearing history from the panel.
 - Stage 10: completion of `$VARS`, `~user`, options/subcommands, after `sudo`; a settings editor
   for app aliases, bookmarks and security lists; font/theme applied without restart; a
   collapsible decision block.
