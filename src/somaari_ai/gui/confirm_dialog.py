@@ -2,7 +2,8 @@
 
 Shows who proposed the command, its exact text in monospace, and the policy's reasons.
 Confirm: "Run once" / "Cancel", with Cancel the default and focused; Enter/Return never
-approves. Block: the reasons and a Close button only; there is no way to run it from here.
+approves. Keys: Alt+R runs once (a deliberate chord), Alt+C or Esc cancels.
+Block: the reasons and a Close button only (Alt+C / Esc); there is no way to run it from here.
 """
 
 from __future__ import annotations
@@ -23,6 +24,12 @@ from PySide6.QtWidgets import (
 
 from somaari_ai.security import ValidationResult, Verdict
 
+_MODIFIERS = (
+    Qt.KeyboardModifier.ShiftModifier
+    | Qt.KeyboardModifier.ControlModifier
+    | Qt.KeyboardModifier.AltModifier
+    | Qt.KeyboardModifier.MetaModifier
+)
 ORIGIN_LABELS = {"user": "Typed by you", "ai": "Proposed by AI"}
 _INVISIBLE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏ -‮⁠-⁤﻿]")
 
@@ -66,11 +73,14 @@ class ConfirmDialog(QDialog):
         self.reasons_label.setWordWrap(True)
 
         buttons = QDialogButtonBox()
-        self.cancel_button = QPushButton("Close" if self.blocked else "Cancel")
+        # "&" = underlined mnemonic: Alt+C / Alt+R (also handled in keyPressEvent).
+        self.cancel_button = QPushButton("&Close" if self.blocked else "&Cancel")
+        self.cancel_button.setToolTip("Alt+C or Esc")
         buttons.addButton(self.cancel_button, QDialogButtonBox.ButtonRole.RejectRole)
         self.run_button: QPushButton | None = None
         if not self.blocked:
-            self.run_button = QPushButton("Run once")
+            self.run_button = QPushButton("&Run once")
+            self.run_button.setToolTip("Alt+R")
             self.run_button.setAutoDefault(False)
             self.run_button.setDefault(False)
             buttons.addButton(self.run_button, QDialogButtonBox.ButtonRole.AcceptRole)
@@ -92,9 +102,15 @@ class ConfirmDialog(QDialog):
         self.cancel_button.setFocus()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt override)
-        # Enter/Return never approves, whatever has focus: approving takes a deliberate click
-        # (or Space on a focused "Run once").
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+        # Enter/Return never approves, whatever has focus: approving takes a deliberate click,
+        # Alt+R, or Space on a focused "Run once".
+        key = event.key()
+        alt_only = event.modifiers() & _MODIFIERS == Qt.KeyboardModifier.AltModifier
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.reject()
-            return
-        super().keyPressEvent(event)
+        elif alt_only and key == Qt.Key.Key_R and self.run_button is not None:
+            self.run_button.click()
+        elif alt_only and key == Qt.Key.Key_C:
+            self.cancel_button.click()
+        else:
+            super().keyPressEvent(event)

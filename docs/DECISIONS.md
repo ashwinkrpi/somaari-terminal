@@ -662,6 +662,10 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   hand off: what is typed into them would skip the policy check.
 - 2026-10-04 — sudo asks for the password on every command. — Each command gets a new PTY and
   session, and sudo's timestamp is per tty/session; stricter than one long-lived terminal.
+- 2026-10-04 — ConfirmDialog keys: Alt+R = "Run once", Alt+C (or Esc) = Cancel/Close, shown as
+  underlined mnemonics and also handled in keyPressEvent (offscreen tests never activate the
+  window, so Qt shortcuts alone can't be tested). Focus stays on Cancel and Enter still rejects.
+  — A two-key chord is deliberate, unlike a reflex Enter; the blocked dialog ignores Alt+R.
 - 2026-10-04 — tests/conftest.py `no_privileged_commands` makes any test that would really run
   sudo/doas/pkexec/su fail; GUI tests record `start_command` instead. — Passwordless sudo is common
   on a Pi, and `sudo reboot` is a test input.
