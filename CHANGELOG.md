@@ -88,3 +88,4 @@
 - [2026-09-29] docs/WORKFLOW.md: per-component workflow diagrams (startup, routing, Jev, targets, generator, security, executor, history) — one place to see how a typed line flows through the app
 - [2026-09-29] README rewritten (centred banner, badges, features, usage table, Mermaid overview, collapsible privacy/security/config/troubleshooting) + assets/banner.svg — easier to scan on GitHub; broken screenshot placeholder removed
 - [2026-10-04] sudo runs in the somaari-ai window: the PTY is a controlling terminal you type into while a command runs, password prompts mask the input (never saved); only full-screen programs and root shells still open xfce4-terminal (`terminal.privileged_in_handoff` restores the old routing) — one window for debugging and screenshots
+- [2026-10-04] "Run this command?" dialog: Alt+R runs once, Alt+C/Esc cancels (underlined mnemonics); Cancel stays focused and Enter still cancels — approve from the keyboard without making Enter dangerous

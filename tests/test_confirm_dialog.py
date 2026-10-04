@@ -13,6 +13,7 @@ from somaari_ai.gui.confirm_dialog import ConfirmDialog, visible_command
 from somaari_ai.security import SecurityContext, Verdict, validate
 
 HOME = Path("/home/tester")
+ALT = Qt.KeyboardModifier.AltModifier
 
 
 def result_for(command, origin="user"):
@@ -48,8 +49,9 @@ def test_confirm_shows_origin_command_and_reasons(open_dialog):
     assert dialog.command_view.font().styleHint() == dialog.command_view.font().StyleHint.Monospace
     assert "• runs as root (sudo)" in dialog.reasons_label.text()
     assert "• restarts the Pi" in dialog.reasons_label.text()
-    assert dialog.run_button is not None and dialog.run_button.text() == "Run once"
-    assert dialog.cancel_button.text() == "Cancel"
+    # "&" marks the Alt+R / Alt+C mnemonic; the visible labels are still "Run once" / "Cancel".
+    assert dialog.run_button is not None and dialog.run_button.text() == "&Run once"
+    assert dialog.cancel_button.text() == "&Cancel"
 
 
 def test_ai_origin_label(open_dialog):
@@ -81,6 +83,50 @@ def test_enter_with_run_button_focused_still_cancels(qtbot, open_dialog):
     assert code == ConfirmDialog.DialogCode.Rejected
 
 
+def test_alt_r_approves(qtbot, open_dialog):
+    dialog = open_dialog("rm -rf build")
+    code = finished_code(qtbot, dialog, lambda: qtbot.keyClick(dialog, Qt.Key.Key_R, ALT))
+    assert code == ConfirmDialog.DialogCode.Accepted
+
+
+def test_alt_r_approves_with_cancel_focused(qtbot, open_dialog):
+    dialog = open_dialog("rm -rf build")
+    code = finished_code(
+        qtbot, dialog, lambda: qtbot.keyClick(dialog.cancel_button, Qt.Key.Key_R, ALT)
+    )
+    assert code == ConfirmDialog.DialogCode.Accepted
+
+
+def test_alt_c_cancels(qtbot, open_dialog):
+    dialog = open_dialog("rm -rf build")
+    code = finished_code(qtbot, dialog, lambda: qtbot.keyClick(dialog, Qt.Key.Key_C, ALT))
+    assert code == ConfirmDialog.DialogCode.Rejected
+
+
+@pytest.mark.parametrize(
+    "mods",
+    [
+        Qt.KeyboardModifier.NoModifier,
+        Qt.KeyboardModifier.ControlModifier,
+        Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.ShiftModifier,
+    ],
+)
+def test_only_alt_r_approves(qtbot, open_dialog, mods):
+    dialog = open_dialog("rm -rf build")
+    answers: list[int] = []
+    dialog.finished.connect(answers.append)
+    qtbot.keyClick(dialog, Qt.Key.Key_R, mods)
+    assert dialog.isVisible() and answers == []  # still waiting for an answer
+
+
+def test_blocked_alt_r_does_nothing_alt_c_closes(qtbot, open_dialog):
+    dialog = open_dialog("rm -rf /")
+    qtbot.keyClick(dialog, Qt.Key.Key_R, ALT)
+    assert dialog.isVisible()
+    code = finished_code(qtbot, dialog, lambda: qtbot.keyClick(dialog, Qt.Key.Key_C, ALT))
+    assert code == ConfirmDialog.DialogCode.Rejected
+
+
 def test_run_once_click_approves(qtbot, open_dialog):
     dialog = open_dialog("rm -rf build")
     code = finished_code(
@@ -103,9 +149,9 @@ def test_blocked_has_no_run_button(open_dialog):
     assert dialog.run_button is None
     assert dialog.windowTitle() == "Command blocked"
     assert "blocked and cannot be run" in dialog.heading.text()
-    assert dialog.cancel_button.text() == "Close"
+    assert dialog.cancel_button.text() == "&Close"
     labels = [b.text() for b in dialog.findChildren(QPushButton)]
-    assert labels == ["Close"]
+    assert labels == ["&Close"]
     assert "• recursive delete of / (protected path)" in dialog.reasons_label.text()
 
 

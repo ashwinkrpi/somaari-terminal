@@ -219,7 +219,7 @@ and gets one of three verdicts:
 | Verdict | Result |
 |---|---|
 | ✅ **allow** | Runs |
-| ⚠️ **confirm** | A dialog. Cancel is the default and Enter never approves |
+| ⚠️ **confirm** | A dialog. Cancel is the default and Enter never approves; Alt+R runs once, Alt+C/Esc cancels |
 | ⛔ **block** | Never runs, not even with confirmation |
 
 <details>

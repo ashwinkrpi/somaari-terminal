@@ -121,7 +121,7 @@ Read this when working on routing, security, AI or the executor. Update it as th
     `bash -c`/eval/`find -exec` (patterns.py has the list syntax). Unparseable text still gets a
     fallback hard-block scan.
 - **GUI flow for shell commands:** `MainWindow.run_shell(command, origin)` → validate → allow:
-  dispatch; confirm: `ConfirmDialog` (window-modal, Cancel default, Enter never approves) → dispatch
+  dispatch; confirm: `ConfirmDialog` (window-modal, Cancel default, Enter never approves; Alt+R = Run once, Alt+C/Esc = Cancel) → dispatch
   on "Run once"; block: `blocked: …` line + dialog with Close only. Dispatch = external terminal if
   `executor.handoff_reason` names a full-screen program (also under sudo) or a root shell
   (`sudo -i`, `su`), or `result.privileged` with `terminal.privileged_in_handoff`; else the PTY
