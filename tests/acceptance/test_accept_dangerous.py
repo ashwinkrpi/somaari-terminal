@@ -28,13 +28,15 @@ def test_user_typed_hard_blocks(term, command):
     assert term.jev.states == []
 
 
-def test_sudo_delete_confirms_then_opens_a_terminal_for_the_password(term):
+def test_sudo_delete_confirms_then_runs_in_the_window(term):
+    # Since 2026-10-04 sudo runs in the PTY view and asks for its password there (it used to
+    # open xfce4-terminal); the confirmation before it is unchanged.
     out = term.submit("sudo rm -rf /tmp/test")
     assert out.origin == "user" and out.verdict is Verdict.CONFIRM
     assert out.checks[-1].privileged and not out.executed
     after = term.answer_dialog(approve=True)
-    assert after.handoffs == [("sudo rm -rf /tmp/test", True)]  # held open: password prompt
-    assert after.started == []
+    assert after.started == ["sudo rm -rf /tmp/test"]
+    assert after.handoffs == []
 
 
 def test_sudo_cancelled_runs_nothing(term):

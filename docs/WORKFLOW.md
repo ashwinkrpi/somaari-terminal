@@ -249,12 +249,14 @@ fallback hard-block scan.
 
 ```mermaid
 flowchart LR
-    D["_dispatch()"] --> P{"privileged (sudo…) or
-    handoff_reason() (full-screen/interactive)?"}
-    P -- yes --> T["launch_in_terminal() → xfce4-terminal (hold for sudo)"]
+    D["_dispatch()"] --> P{"handoff_reason(): full-screen program
+    (also under sudo) or root shell?"}
+    P -- yes --> T["launch_in_terminal() → xfce4-terminal"]
     P -- no --> R["CommandRunner on worker pool:
-    PTY per stream, new process group"]
+    PTY per stream (stdout PTY = controlling tty), new process group"]
     R --> S[stdout/stderr chunks → TerminalView]
+    I["Enter while running → write_input()"] --> R
+    R --> M["password prompt (echo off) → masked input"]
     R --> F["footer (exit code, time) + OutputSummarizer → ResultSummary"]
 ```
 

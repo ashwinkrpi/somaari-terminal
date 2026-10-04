@@ -245,8 +245,25 @@ BARE = ["python", "python3", "bash", "zsh"]
         ("python3 -c 'print(1)'", None),
         ("bash", "bash"),
         ("bash -c 'echo hi'", None),
-        ("sudo apt update", "sudo"),
-        ("cd /tmp && sudo ls", "sudo"),
+        # sudo runs in the view since 2026-10-04 (was "sudo"); only what it wraps can hand off.
+        ("sudo apt update", None),
+        ("cd /tmp && sudo ls", None),
+        ("echo x | sudo tee f", None),
+        ("sudo -u root vim x", "vim"),
+        ("sudo -E FOO=1 htop", "htop"),
+        ("sudo htop", "htop"),
+        ("doas less f", "less"),
+        ("sudo bash", "bash"),
+        ("sudo -s ls", None),
+        ("sudo -v", None),
+        ("sudo -i", executor.PRIVILEGED_SHELL),
+        ("sudo -s", executor.PRIVILEGED_SHELL),
+        ("sudo -Hi", executor.PRIVILEGED_SHELL),
+        ("doas -s", executor.PRIVILEGED_SHELL),
+        ("pkexec", executor.PRIVILEGED_SHELL),
+        ("su", executor.PRIVILEGED_SHELL),
+        ("su - root", executor.PRIVILEGED_SHELL),
+        ("su -c 'apt update'", None),
         ("echo sudo htop", None),
         ("ls -la", None),
         ("grep 'less' file", None),
@@ -291,3 +308,85 @@ def test_launch_in_terminal_missing(monkeypatch, session):
     monkeypatch.setattr(executor.shutil, "which", lambda name: None)
     with pytest.raises(ExecutorError, match="terminal not found: nope-term"):
         launch_in_terminal("htop", session.cwd, session.env, "nope-term", "/bin/bash")
+
+
+# --- interactive terminal (sudo password prompts, typed input) ------------------------------
+
+
+def run_with_input(command, session, lines, delay=0.3):
+    """Run `command`, typing each of `lines` (bytes) `delay` s apart."""
+    runner = CommandRunner(command, session.cwd, session.env, stop_grace_s=0.3)
+    events: list[tuple[str, Stream]] = []
+    secret: list[bool] = []
+
+    def typist():
+        for data in lines:
+            time.sleep(delay)
+            runner.write_input(data)
+
+    threading.Thread(target=typist, daemon=True).start()
+    result = runner.run(lambda text, stream: events.append((text, stream)), secret.append)
+    return result, "".join(t for t, _ in events), secret, runner
+
+
+def test_command_has_a_controlling_terminal(session):
+    # sudo reads its password from /dev/tty; without a ctty it refuses to run.
+    result, events = run("[ -t 0 ] && exec 3</dev/tty && echo has-tty", session)
+    assert result.returncode == 0 and "has-tty" in joined(events)
+
+
+def test_write_input_reaches_the_command_and_is_echoed(session):
+    result, text, secret, _ = run_with_input("read -r x; echo got:$x", session, [b"hi\n"])
+    assert result.returncode == 0
+    assert text == "hi\ngot:hi\n"  # the terminal echo, then the command's output
+    assert secret == []
+
+
+def test_password_prompt_reported_and_not_echoed(session):
+    cmd = "stty -echo; printf 'pw: '; read -r p; stty echo; echo; echo len=${#p}"
+    result, text, secret, _ = run_with_input(cmd, session, [b"hunter2\n"])
+    assert result.returncode == 0
+    assert secret == [True, False]
+    assert "pw: " in text and "len=7" in text and "hunter2" not in text
+
+
+def test_secret_end_noticed_without_further_output(session):
+    cmd = "stty -echo; printf 'pw: '; read -r p; stty echo; sleep 0.6"
+    _, _, secret, _ = run_with_input(cmd, session, [b"x\n"])
+    assert secret == [True, False]
+
+
+def test_raw_mode_is_not_a_password_prompt(session):
+    # sudo relays to its own PTY in raw mode (echo and line editing off): input stays visible.
+    _, _, secret, _ = run_with_input("stty raw -echo; echo x; sleep 0.3; stty sane", session, [])
+    assert secret == []
+
+
+def test_ctrl_d_is_end_of_input(session):
+    result, text, _, _ = run_with_input("cat; echo cat-done", session, [b"abc\n", b"\x04"])
+    assert result.returncode == 0
+    assert text == "abc\nabc\ncat-done\n"
+
+
+def test_input_typed_before_start_is_delivered(session):
+    runner = CommandRunner("read -r x; echo got:$x", session.cwd, session.env)
+    assert runner.write_input(b"early\n") is True  # Enter pressed right after the command
+    out: list[str] = []
+    runner.run(lambda text, stream: out.append(text))
+    assert "got:early" in "".join(out)
+
+
+def test_write_input_after_finish_is_refused(session):
+    runner = CommandRunner("true", session.cwd, session.env)
+    runner.run(lambda text, stream: None)
+    assert runner.write_input(b"x") is False
+
+
+@pytest.mark.parametrize(
+    "command", ["sudo true", "(sudo -n true)", "echo x | doas tee f", "su -c id"]
+)
+def test_tests_never_run_privileged_commands(session, command):
+    # conftest.no_privileged_commands: sudo now runs in the PTY view, so a GUI test that forgot to
+    # stub start_command would really run it (passwordless sudo is common on a Pi).
+    with pytest.raises(AssertionError, match="privileged"):
+        CommandRunner(command, session.cwd, session.env).run(lambda text, stream: None)

@@ -6,8 +6,9 @@ A confident shell_request goes to the generator (worker pool) for one proposed c
 is shown and then treated like any other command with origin "ai"; ask_ai streams a text
 answer and never runs anything. Every shell command goes through security.validate(): allow
 runs, confirm asks first (ConfirmDialog), block never runs. Approved commands go to the
-terminal handoff (full-screen programs, sudo) or the PTY executor on the worker pool; the rest
-open detached via openers. One foreground job (command, Jev lookup or AI answer) at a time.
+terminal handoff (full-screen programs, root shells) or the PTY executor on the worker pool; the
+rest open detached via openers. One foreground job (command, Jev lookup or AI answer) at a time.
+While a command runs, the input types into it (masked while it reads a password, e.g. sudo).
 
 Each submitted line is a history.Turn: how it was routed and a short result summary. Jev, the
 generator and `open …` target resolution see the recent turns via context.py (summaries only),
@@ -63,6 +64,7 @@ from somaari_ai.context import (
 )
 from somaari_ai.detector import DetectContext, find_app, find_url
 from somaari_ai.executor import (
+    PRIVILEGED_SHELL,
     CommandRunner,
     ExecutorError,
     Stream,
@@ -144,6 +146,7 @@ class MainWindow(QMainWindow):
         self.session = Session.create()
         self._job: Worker | None = None
         self._job_command = ""
+        self._runner: CommandRunner | None = None  # the running shell command (takes input)
         self._timing: profiling.InputTimer | None = None  # --profile: the line being handled
         self.pool = WorkerPool(parent=self)
         self.apps = openers.AppRegistry.from_config(self._config.applications)
@@ -222,7 +225,7 @@ class MainWindow(QMainWindow):
         self.input.copy_requested.connect(self.copy_selection)
         self.output.copy_requested.connect(self.copy_selection)
         self.output.link_activated.connect(self._on_link)
-        self.input.eof_requested.connect(self.close)
+        self.input.eof_requested.connect(self._on_eof)
         self.input.edit_requested.connect(self.edit_proposal)
         self.input.choice_selected.connect(self.choose_number)
         self.input.tab_pressed.connect(self.complete_input)
@@ -252,6 +255,7 @@ class MainWindow(QMainWindow):
 
     def set_run_state(self, state: RunState) -> None:
         self.status_label.setText(state.value)
+        self.input.set_stdin_mode(state in (RunState.RUNNING, RunState.STOPPING))
         self.stop_button.setEnabled(
             state in (RunState.RUNNING, RunState.ROUTING, RunState.THINKING)
         )
@@ -359,6 +363,9 @@ class MainWindow(QMainWindow):
     # --- actions ---------------------------------------------------------------------------
 
     def _on_submit(self, command: str) -> None:
+        if self.input.stdin_mode and self._runner is not None:
+            self._send_input(self._runner, command)
+            return
         stamp = f"[{datetime.now():%H:%M:%S}] " if self._config.ui.timestamps else ""
         self.output.append_line(f"{stamp}{self.prompt_label.text()} {command}", OutputKind.PROMPT)
         self.command_submitted.emit(command)
@@ -386,6 +393,21 @@ class MainWindow(QMainWindow):
             self._note_route(outcome.decision.intent.value, outcome.decision.source)
             self._carry_out(outcome.decision, command)
         self._finish_timing()
+
+    def _send_input(self, runner: CommandRunner, line: str) -> None:
+        """A line typed while a command runs goes to it, never to the router or history.
+
+        The terminal echoes it (or, for a password, doesn't); it is not logged or saved.
+        """
+        if not runner.write_input(line.encode() + b"\n"):
+            self.output.append_line("input not delivered to the command", OutputKind.WARNING)
+
+    def _on_eof(self) -> None:
+        """Ctrl+D on an empty line: end of input for a running command, else close the window."""
+        if self._runner is not None:
+            self._runner.write_input(b"\x04")
+        elif self._job is None:
+            self.close()
 
     def _carry_out(self, decision: RouteDecision, typed: str) -> None:
         if decision.intent is Intent.SHELL:
@@ -822,16 +844,13 @@ class MainWindow(QMainWindow):
 
     def _dispatch(self, result: security.ValidationResult) -> None:
         """Run a command the policy allowed or the user approved."""
-        command = result.command
-        # Privileged commands (sudo…, however deeply nested) need a real terminal for the password.
+        command, term = result.command, self._config.terminal
+        # sudo… runs here (password typed into the input) unless configured to hand off; only
+        # full-screen programs, also under sudo, and root shells need a real terminal.
         reason = (
-            "sudo"
-            if result.privileged
-            else handoff_reason(
-                command,
-                self._config.terminal.handoff_programs,
-                self._config.terminal.handoff_programs_no_args,
-            )
+            "privileged"
+            if result.privileged and term.privileged_in_handoff
+            else handoff_reason(command, term.handoff_programs, term.handoff_programs_no_args)
         )
         if reason:
             self.hand_off(command, reason)
@@ -897,14 +916,17 @@ class MainWindow(QMainWindow):
                 self.session.env,
                 term.handoff_terminal,
                 term.shell,
-                hold=reason == "sudo",
+                hold=reason == "privileged",
             )
         except ExecutorError as e:
             self.output.append_line(str(e), OutputKind.STDERR)
             return
         self._time_step("handed off")
         self._note(f"opened in {term.handoff_terminal}")
-        why = "it may ask for a password" if reason == "sudo" else "it is full-screen/interactive"
+        why = {
+            "privileged": "it may ask for a password (terminal.privileged_in_handoff)",
+            PRIVILEGED_SHELL: "it is an interactive root shell",
+        }.get(reason, "it is full-screen/interactive")
         where = display_path(self.session.cwd, Path.home())
         self.output.append_line(
             f"opened in {term.handoff_terminal} ({where}) — {why}", OutputKind.SYSTEM
@@ -929,12 +951,13 @@ class MainWindow(QMainWindow):
                 summarizer.feed(text)
                 ctx.emit(text, OutputKind.STDERR if stream is Stream.STDERR else OutputKind.STDOUT)
 
-            result = runner.run(on_output)
+            result = runner.run(on_output, ctx.set_secret)
             ctx.emit(result.footer(), OutputKind.SYSTEM)
             return summarizer.summary(result.returncode, cwd)  # stats listed names: off the GUI
 
         worker = Worker(job, name=command, on_cancel=runner.stop)
         worker.signals.output.connect(self._on_job_output)
+        worker.signals.secret.connect(self._on_secret)
         worker.signals.finished.connect(lambda summary: self._on_command_summary(turn, summary))
         worker.signals.failed.connect(self._on_job_failed)
         worker.signals.done.connect(lambda: self._on_job_done(worker))
@@ -943,6 +966,7 @@ class MainWindow(QMainWindow):
         self._output_tail.reset()
         self._job = worker
         self._job_command = command
+        self._runner = runner
         self.set_run_state(RunState.RUNNING)
         self.pool.start(worker)
         self._time_step("job started")
@@ -956,6 +980,10 @@ class MainWindow(QMainWindow):
             self.output.feed(text, OutputKind(kind))
             self._output_tail.feed(text)
 
+    def _on_secret(self, reading: bool) -> None:
+        self.input.set_secret(reading and self._runner is not None)
+        self.input.setFocus()
+
     def _on_job_failed(self, message: str) -> None:
         self.output.end_stream()
         self.output.append_line(message, OutputKind.STDERR)
@@ -966,7 +994,8 @@ class MainWindow(QMainWindow):
         self.output.end_stream()
         self._job = None
         self._job_command = ""
-        self.set_run_state(RunState.IDLE)
+        self._runner = None
+        self.set_run_state(RunState.IDLE)  # also unmasks the input
         self._finish_timing()
 
     def _on_stop(self) -> None:

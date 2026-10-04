@@ -11,9 +11,10 @@ router:
 terminal:
   shell: /bin/bash          # shell used by the PTY executor (runs `shell -c <command>`)
   handoff_terminal: xfce4-terminal
-  # full-screen/interactive programs (and sudo) open in handoff_terminal instead
+  # full-screen/interactive programs (also under sudo) open in handoff_terminal instead
   handoff_programs: [top, htop, btop, vim, vi, nano, less, more, man, ssh, mc, watch]
   handoff_programs_no_args: [python, python3, bash, zsh]   # only when run with no arguments
+  privileged_in_handoff: false   # true = sudo/doas/su open in handoff_terminal, not here
   scrollback_lines: 5000
   stop_grace_s: 2.0         # SIGINT -> SIGTERM -> SIGKILL spacing
 

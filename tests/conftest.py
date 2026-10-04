@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+import os
+import shlex
 
 import pytest
 
-from somaari_ai import config, openers
+from somaari_ai import config, executor, openers
 from somaari_ai.ai import (
     anthropic_client,
     decision_log,
@@ -49,6 +51,29 @@ def launches(monkeypatch):
         openers, "spawn_detached", lambda argv, cwd, env: calls.append((list(argv), cwd))
     )
     return calls
+
+
+PRIVILEGED = frozenset({"sudo", "doas", "pkexec", "su"})
+
+
+@pytest.fixture(autouse=True)
+def no_privileged_commands(monkeypatch):
+    """No test ever runs sudo/doas/pkexec/su for real (passwordless sudo is common on a Pi).
+
+    sudo runs in the PTY view since 2026-10-04; GUI tests record start_command instead.
+    """
+    real_run = executor.CommandRunner.run
+
+    def guarded(self, *args, **kwargs):
+        try:
+            words = shlex.split(self.command.replace(";", " ; ").replace("|", " | "))
+        except ValueError:
+            words = self.command.split()
+        if PRIVILEGED & {os.path.basename(w.strip("()&")) for w in words}:
+            raise AssertionError(f"test tried to run a privileged command: {self.command}")
+        return real_run(self, *args, **kwargs)
+
+    monkeypatch.setattr(executor.CommandRunner, "run", guarded)
 
 
 @pytest.fixture(autouse=True)

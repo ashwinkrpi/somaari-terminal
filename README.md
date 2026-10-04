@@ -33,7 +33,8 @@ without passing a local safety policy.
 ## ✨ Features
 
 - 🖥️ **A real terminal**: PTY-backed shell with colours, history, Tab completion, Ctrl+C and
-  process-group stop. Full-screen programs and `sudo` open in `xfce4-terminal`.
+  process-group stop. `sudo` asks for its password right in the window (masked, never saved);
+  full-screen programs open in `xfce4-terminal`.
 - 💬 **Plain English**: _"open the PDF I downloaded yesterday"_, _"how much disk is free?"_,
   _"summarise that"_.
 - ⚡ **Local first**: commands, paths, URLs, `search …` and app names are recognised on the
@@ -237,7 +238,8 @@ and gets one of three verdicts:
   run time, are blocked. AI output can only make a verdict stricter, never looser.
 - Jev only picks from options the app supplies: intents, and real file candidates by opaque id.
   It never writes commands or paths. Commands come from the generator and are always checked.
-- `sudo` and full-screen programs (`top`, `vim`, `ssh`, …) open in `xfce4-terminal` instead.
+- `sudo` runs in the window after confirmation; full-screen programs (`top`, `vim`, `ssh`,
+  `sudo nano`, …) and root shells (`sudo -i`, `su`) open in `xfce4-terminal` instead.
 - API keys are never passed to commands you run, and logs and history are redacted.
 
 </details>

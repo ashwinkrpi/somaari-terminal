@@ -337,6 +337,7 @@ class CommandInput(QLineEdit):
             1000  # recall entries kept in memory (the window sets history.max_commands)
         )
         self.choice_count = 0  # options in the open chooser; 0 = digits are just typed
+        self._stdin_mode = False  # a command is running: lines go to it, not to the router
 
     @property
     def history(self) -> list[str]:
@@ -356,6 +357,32 @@ class CommandInput(QLineEdit):
         self._index = len(self._history)
         self._draft = ""
 
+    @property
+    def stdin_mode(self) -> bool:
+        return self._stdin_mode
+
+    @property
+    def secret(self) -> bool:
+        return self.echoMode() is QLineEdit.EchoMode.Password
+
+    def set_stdin_mode(self, on: bool) -> None:
+        """While a command runs, Enter types the line into it: no recall, history or completion."""
+        self._stdin_mode = on
+        if not on:
+            self.set_secret(False)
+        self.setPlaceholderText("input to the running command" if on else "")
+
+    def set_secret(self, on: bool) -> None:
+        """Mask the line while the running command reads a password (sudo, su, passwd)."""
+        if on == self.secret:
+            return
+        self.clear()  # never carry typed text into or out of a password field
+        self.setEchoMode(QLineEdit.EchoMode.Password if on else QLineEdit.EchoMode.Normal)
+        if on:
+            self.setPlaceholderText("password (not shown or saved)")
+        else:
+            self.set_stdin_mode(self._stdin_mode)  # restore that placeholder
+
     def history_prev(self) -> None:
         if self._index == 0:
             return
@@ -373,7 +400,8 @@ class CommandInput(QLineEdit):
 
     def submit(self) -> None:
         command = self.text()
-        self.add_history(command)
+        if not self._stdin_mode:  # input to a running command (a password…) is never recalled
+            self.add_history(command)
         self.clear()
         self.submitted.emit(command)
 
@@ -388,7 +416,8 @@ class CommandInput(QLineEdit):
             Qt.Key.Key_Tab,
             Qt.Key.Key_Backtab,
         ):
-            self.tab_pressed.emit()
+            if not self._stdin_mode:
+                self.tab_pressed.emit()
             return True
         return super().event(event)
 
@@ -396,8 +425,11 @@ class CommandInput(QLineEdit):
         mods, key = key_mods(event), event.key()
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not mods:
             self.submit()
+        elif self._stdin_mode and not mods and key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            pass  # no recall into a running command's input
         elif (
-            not mods
+            not self._stdin_mode
+            and not mods
             and not self.text()
             and Qt.Key.Key_1 <= key <= Qt.Key.Key_9
             and key - Qt.Key.Key_0 <= self.choice_count
