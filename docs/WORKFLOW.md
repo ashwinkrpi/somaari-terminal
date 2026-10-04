@@ -297,6 +297,10 @@ Up/Down recall uses a separate redacted `history/commands` file, written only if
   comes from the answers of calls the app already makes; cloud services are never pinged. Only
   Ollama is probed, and only when it is enabled: on show, then every 60 s while the window is
   visible.
+- **Side panel** (`side_panel.py`): History lists recent commands from the input's recall;
+  Favourites are kept in `favourites.json`. A row is only ever put into the input or submitted
+  like typed input, so it goes through the same pipeline (§3) and security gate (§9).
+  Everything is reachable from the keyboard; see [KEYBOARD-SHORTCUTS.md](KEYBOARD-SHORTCUTS.md).
 - **Openers** (`openers.py`) launch detached with no shell: http(s) URLs, files and folders via
   xdg-open (never executables), `.desktop` apps, and web search in the configured engine/browser.
 

@@ -136,6 +136,7 @@ def test_dialog_round_trip(qtbot, dialog):
     dialog.search_engine.setCurrentText("brave")
     dialog.browser.setText("chromium")
     dialog.terminal.setText("lxterminal")
+    dialog.panel_commands.setValue(20)
     with qtbot.waitSignal(dialog.saved, timeout=1000) as saved:
         dialog.save()
     cfg = load_config()
@@ -149,6 +150,7 @@ def test_dialog_round_trip(qtbot, dialog):
     assert cfg.privacy.output_chars == 500
     assert cfg.search.engine == "brave" and cfg.browser.command == "chromium"
     assert cfg.terminal.handoff_terminal == "lxterminal"
+    assert cfg.history.panel_commands == 20
     assert not dialog.isVisible()
 
     # Reopened on the saved config, the dialog shows what was saved.
