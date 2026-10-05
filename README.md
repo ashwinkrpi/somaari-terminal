@@ -121,6 +121,10 @@ the rest.
   `ui.show_decisions: false`).
 - When the app isn't sure, it lists options (web search, open file…, launch app, ask AI, run as
   shell command…). Click one, or press its number on an empty line.
+- **Launching apps:** start GUI apps with `open`, `launch` or `start` (e.g. `launch chromium`) and
+  the command box is free again straight away. Typed as a plain shell command (`chromium`,
+  `python3 myapp.py`), the app runs in the built-in terminal, which stays busy until you close it.
+  For a script with no menu entry, use `setsid python3 myapp.py`.
 - **Alt+E** puts the last AI proposal into the input so you can edit it.
 - **Tab** completes commands and file names.
 - The **side panel** (right; **Ctrl+B** or **Panel** toggles it) has two tabs. *History* lists
@@ -291,6 +295,15 @@ every option. Put your overrides in `~/.config/somaari-ai/config.yaml`:
 <summary><b>"no display found" when launched from SSH</b></summary>
 
 Run `DISPLAY=:0 ./run.sh`. The Pi's desktop session must be logged in.
+</details>
+
+<details>
+<summary><b>An app I started keeps the command "running"</b></summary>
+
+Some apps (`chromium`, Python GUI scripts) stay in the foreground when typed as shell commands, so
+Stop stays enabled until you close them. Others (`code`) hand off to a background process and
+return at once. Use `launch chromium` (or `open …` / `start …`) to start it detached, or
+`setsid <command>` for scripts. Avoid `chromium &`: the app is closed when the command finishes.
 </details>
 
 <details>
