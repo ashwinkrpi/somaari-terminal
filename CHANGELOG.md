@@ -98,3 +98,4 @@
 - [2026-10-04] scripts/ship.py also bumps the README version badge in the version commit (skipped if there is none) — the badge no longer goes stale
 - [2026-10-04] Keyboard selection and copy in the output area: Ctrl+4 goes there, caret + Shift-arrows/Home/End/Page keys select, Ctrl+A, Ctrl+C (with a selection only)/Ctrl+Insert/Ctrl+Shift+C copy, Esc/Ctrl+1 return, F6 cycles input → output → panel; new output keeps the selection — select and copy with no mouse
 - [2026-10-05] Output view ignores bare Shift/Ctrl/Alt/Meta presses — they were forwarded to the command box, stealing focus before Shift+Arrow selection
+- [2026-10-05] README: use `open`/`launch`/`start` to start GUI apps detached; troubleshooting entry for apps that keep the command running — chromium/Python apps block the command box when typed as shell commands
