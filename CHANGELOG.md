@@ -96,3 +96,5 @@
 - [2026-10-04] test_ollama_status_checked_only_when_enabled_and_shown waits for the first probe to finish before firing the timer — it raced the probe's done signal and failed intermittently
 - [2026-10-04] docs/KEYBOARD-SHORTCUTS.md: every keyboard shortcut by area (window, command box, running command, output, side panel, dialogs) plus a keyboard-only walkthrough; linked from README, WORKFLOW, DECISIONS and `help` — one place to look up keys
 - [2026-10-04] scripts/ship.py also bumps the README version badge in the version commit (skipped if there is none) — the badge no longer goes stale
+- [2026-10-04] Keyboard selection and copy in the output area: Ctrl+4 goes there, caret + Shift-arrows/Home/End/Page keys select, Ctrl+A, Ctrl+C (with a selection only)/Ctrl+Insert/Ctrl+Shift+C copy, Esc/Ctrl+1 return, F6 cycles input → output → panel; new output keeps the selection — select and copy with no mouse
+- [2026-10-05] Output view ignores bare Shift/Ctrl/Alt/Meta presses — they were forwarded to the command box, stealing focus before Shift+Arrow selection

@@ -223,7 +223,8 @@ def test_help_lists_keyboard_navigation(session):
         "Alt+R run",
         "Ctrl+2 History",
         "Ctrl+3 Favourites",
-        "F6 switch",
+        "Ctrl+4 output",
+        "F6 cycle",
         "F2 edit",
         "docs/KEYBOARD-SHORTCUTS.md",
     ):

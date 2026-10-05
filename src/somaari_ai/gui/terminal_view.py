@@ -112,6 +112,35 @@ CTRL_SHIFT = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModi
 ALT = Qt.KeyboardModifier.AltModifier
 
 
+_NAV_KEYS = frozenset(
+    {
+        Qt.Key.Key_Left,
+        Qt.Key.Key_Right,
+        Qt.Key.Key_Up,
+        Qt.Key.Key_Down,
+        Qt.Key.Key_Home,
+        Qt.Key.Key_End,
+        Qt.Key.Key_PageUp,
+        Qt.Key.Key_PageDown,
+    }
+)
+
+# Pressing Shift/Ctrl/... on its own (the first half of Shift+Arrow) must not steal focus.
+_MODIFIER_KEYS = frozenset(
+    {
+        Qt.Key.Key_Shift,
+        Qt.Key.Key_Control,
+        Qt.Key.Key_Alt,
+        Qt.Key.Key_AltGr,
+        Qt.Key.Key_Meta,
+        Qt.Key.Key_Super_L,
+        Qt.Key.Key_Super_R,
+        Qt.Key.Key_CapsLock,
+        Qt.Key.Key_NumLock,
+    }
+)
+
+
 def key_mods(event: QKeyEvent) -> Qt.KeyboardModifier:
     """Modifiers that matter for shortcuts (drops the keypad flag so numpad Enter works)."""
     return event.modifiers() & _MODS
@@ -167,13 +196,14 @@ def format_prompt(user: str, host: str, cwd: Path, home: Path) -> str:
 
 
 class TerminalView(QPlainTextEdit):
-    """Read-only output. Keystrokes other than scrolling and copy go to the command input.
+    """Read-only output. Navigation, selection and copy keys act here; other keys go to the input.
 
     append_link() adds clickable lines (the chooser); a click emits link_activated(href).
     """
 
     copy_requested = Signal()
     link_activated = Signal(str)
+    leave_requested = Signal()  # Esc: back to the command box
 
     def __init__(self, theme: str, scrollback_lines: int, parent: QWidget | None = None):
         super().__init__(parent)
@@ -181,6 +211,10 @@ class TerminalView(QPlainTextEdit):
         self.setUndoRedoEnabled(False)
         self.setMaximumBlockCount(scrollback_lines)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        # Caret + Shift-selection from the keyboard as well as the mouse.
+        self.setTextInteractionFlags(
+            self.textInteractionFlags() | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
         self._key_target: QWidget | None = None
         self._colors = THEMES[theme]
         self._palette = ANSI_PALETTES[theme]
@@ -206,6 +240,12 @@ class TerminalView(QPlainTextEdit):
         return fmt
 
     def _insert(self, text: str, fmt: QTextCharFormat) -> None:
+        # A separate cursor: the user's caret/selection is not ours to move. One that sits at the
+        # very end would be pushed along by the insert, so it is put back afterwards.
+        user = self.textCursor()
+        end = self.document().characterCount() - 1
+        at_end = user.position() == end or user.anchor() == end
+        anchor, position = user.anchor(), user.position()
         cursor = QTextCursor(self.document())
         cursor.movePosition(QTextCursor.MoveOperation.End)
         if self._overwrite_line:
@@ -216,6 +256,13 @@ class TerminalView(QPlainTextEdit):
                 )
                 cursor.removeSelectedText()
         cursor.insertText(text, fmt)
+        if at_end and anchor != position:
+            keep = QTextCursor(self.document())
+            keep.setPosition(anchor)
+            keep.setPosition(position, QTextCursor.MoveMode.KeepAnchor)
+            blocked = self.blockSignals(True)  # no scrolling to the caret
+            self.setTextCursor(keep)
+            self.blockSignals(blocked)
 
     def _pinned(self) -> Callable[[], None]:
         """Call before inserting; call the result after to stay pinned if we were at the bottom."""
@@ -302,12 +349,25 @@ class TerminalView(QPlainTextEdit):
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt override)
         mods, key = key_mods(event), event.key()
+        if key in _MODIFIER_KEYS:
+            return
         if mods == CTRL_SHIFT and key == Qt.Key.Key_C:
             self.copy_requested.emit()
             return
-        if key in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown) or (
-            mods == CTRL and key in (Qt.Key.Key_Home, Qt.Key.Key_End)
-        ):
+        if mods == CTRL and key == Qt.Key.Key_Insert:
+            self.copy_requested.emit()
+            return
+        if mods == CTRL and key == Qt.Key.Key_C:
+            if self.textCursor().hasSelection():
+                self.copy_requested.emit()
+            return  # never stops a running command from here
+        if mods == CTRL and key == Qt.Key.Key_A:
+            self.selectAll()
+            return
+        if key == Qt.Key.Key_Escape and not mods:
+            self.leave_requested.emit()
+            return
+        if key in _NAV_KEYS and not mods & (ALT | Qt.KeyboardModifier.MetaModifier):
             super().keyPressEvent(event)
             return
         if self._key_target is not None:
