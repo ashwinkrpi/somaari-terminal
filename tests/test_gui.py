@@ -12,7 +12,14 @@ import pytest
 from generator_fakes import FakeProvider, err, fake_generator, proposal_json
 from jev_fakes import TEST_KEY, FakeClassifier, decision, target
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QFontMetrics, QGuiApplication
+from PySide6.QtGui import (
+    QFont,
+    QFontDatabase,
+    QFontInfo,
+    QFontMetrics,
+    QGuiApplication,
+    QTextCursor,
+)
 
 from somaari_ai.ai.jev_client import JevBadResponse, JevOffline
 from somaari_ai.config import AppConfig, get_config
@@ -1806,12 +1813,13 @@ def test_f6_cycles(qtbot, window):
     qtbot.waitExposed(window)
     window.input.setFocus()
     qtbot.keyClick(window.input, Qt.Key.Key_F6)
+    assert window.output.hasFocus()
+    qtbot.keyClick(window.output, Qt.Key.Key_F6)
     assert window.panel.history_list.hasFocus()
-    qtbot.keyClick(window.panel.history_list, Qt.Key.Key_F6, Qt.KeyboardModifier.ShiftModifier)
+    qtbot.keyClick(window.panel.history_list, Qt.Key.Key_F6)
     assert window.input.hasFocus()
-    window.toggle_panel()  # hidden: F6 stays in the command box
-    qtbot.keyClick(window.input, Qt.Key.Key_F6)
-    assert window.input.hasFocus()
+    qtbot.keyClick(window.input, Qt.Key.Key_F6, Qt.KeyboardModifier.ShiftModifier)
+    assert window.panel.history_list.hasFocus()
 
 
 def test_keyboard_insert_then_run_a_favourite(qtbot, window):
@@ -1826,3 +1834,86 @@ def test_keyboard_insert_then_run_a_favourite(qtbot, window):
     qtbot.keyClick(window.input, Qt.Key.Key_3, CTRL)
     qtbot.keyClick(lst, Qt.Key.Key_Return)
     qtbot.waitUntil(lambda: "\nby-keyboard\n" in window.output.toPlainText(), timeout=5000)
+
+
+def test_ctrl_4_focuses_output_and_f6_cycles(qtbot, window):
+    qtbot.waitExposed(window)
+    if not window.panel.isHidden():
+        window.toggle_panel()
+    window.input.setFocus()
+    qtbot.keyClick(window.input, Qt.Key.Key_4, CTRL)
+    assert window.output.hasFocus()
+    qtbot.keyClick(window.output, Qt.Key.Key_F6)  # panel hidden: input <-> output
+    assert window.input.hasFocus()
+    qtbot.keyClick(window.input, Qt.Key.Key_F6)
+    assert window.output.hasFocus()
+    window.toggle_panel()
+    window.output.setFocus()
+    qtbot.keyClick(window.output, Qt.Key.Key_F6)
+    assert window.panel.history_list.hasFocus()
+    qtbot.keyClick(window.panel.history_list, Qt.Key.Key_F6, Qt.KeyboardModifier.ShiftModifier)
+    assert window.output.hasFocus()
+
+
+def test_keyboard_select_and_copy_in_output(qtbot, window):
+    clipboard = QGuiApplication.clipboard()
+    clipboard.setText("")
+    window.output.clear()
+    window.output.append("abcdef")
+    window.output.moveCursor(QTextCursor.MoveOperation.Start)
+    window.output.setFocus()
+    for _ in range(3):
+        qtbot.keyClick(window.output, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+    qtbot.keyClick(window.output, Qt.Key.Key_C, CTRL)
+    assert clipboard.text() == "abc"
+    clipboard.setText("")
+    qtbot.keyClick(window.output, Qt.Key.Key_Insert, CTRL)
+    assert clipboard.text() == "abc"
+    assert window.input.text() == ""
+
+
+def test_bare_modifier_keys_keep_focus_in_output(qtbot, window):
+    window.output.setFocus()
+    for key in (Qt.Key.Key_Shift, Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_Meta):
+        qtbot.keyPress(window.output, key)
+        qtbot.keyRelease(window.output, key)
+    assert window.output.hasFocus()
+
+
+def test_ctrl_c_in_output_without_selection_does_not_stop(qtbot, window):
+    window.output.append("abc")
+    window.output.moveCursor(QTextCursor.MoveOperation.Start)
+    window.output.setFocus()
+    with qtbot.assertNotEmitted(window.stop_requested):
+        qtbot.keyClick(window.output, Qt.Key.Key_C, CTRL)
+
+
+def test_esc_and_ctrl_1_leave_output(qtbot, window):
+    qtbot.waitExposed(window)
+    window.output.setFocus()
+    qtbot.keyClick(window.output, Qt.Key.Key_Escape)
+    assert window.input.hasFocus()
+    window.output.setFocus()
+    qtbot.keyClick(window.output, Qt.Key.Key_1, CTRL)
+    assert window.input.hasFocus()
+
+
+def test_new_output_keeps_the_selection(qtbot, window):
+    window.output.clear()
+    window.output.append("abc\ndef")
+    window.output.setFocus()
+    qtbot.keyClick(window.output, Qt.Key.Key_A, CTRL)
+    assert window.output.textCursor().selectedText() == "abc def"
+    window.output.feed("\nmore")
+    window.output.append_line("tail")
+    assert window.output.textCursor().selectedText() == "abc def"
+    window.output.moveCursor(QTextCursor.MoveOperation.Start)
+    qtbot.keyClick(window.output, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+    window.output.feed("x")
+    assert window.output.textCursor().selectedText() == "a"
+
+
+def test_ctrl_l_still_clears_output(qtbot, window):
+    window.output.append("junk")
+    qtbot.keyClick(window.input, Qt.Key.Key_L, CTRL)
+    assert window.output.toPlainText() == ""

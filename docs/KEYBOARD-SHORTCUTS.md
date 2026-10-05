@@ -24,7 +24,8 @@ the main window. They don't work while a dialog is open.
 | **Ctrl+1** | Go to the command box |
 | **Ctrl+2** | Go to the History list (opens the panel if it is hidden) |
 | **Ctrl+3** | Go to the Favourites list (opens the panel if it is hidden) |
-| **F6** / **Shift+F6** | Switch between the command box and the side panel |
+| **Ctrl+4** | Go to the output area (a caret appears; select and copy from the keyboard) |
+| **F6** / **Shift+F6** | Cycle command box → output → side panel (if shown) → back |
 
 Buttons show their Alt key as an underlined letter. Hover over a button to see all its keys.
 
@@ -44,7 +45,7 @@ Buttons show their Alt key as an underlined letter. Hover over a button to see a
 | **Alt+E** | Put the AI's last proposed command into the box so you can edit it |
 
 Tab is used for completion, so it does not move focus out of the command box. Use **F6** or
-**Ctrl+2**/**Ctrl+3** to leave it.
+**Ctrl+2**/**Ctrl+3**/**Ctrl+4** to leave it.
 
 ## While a command is running
 
@@ -64,10 +65,16 @@ or run, so a favourite can't be typed into the running program by accident.
 
 | Keys | Does |
 |---|---|
-| **Page Up** / **Page Down** | Scroll |
-| **Ctrl+Home** / **Ctrl+End** | Jump to the top / bottom |
-| **Ctrl+Shift+C** | Copy the selected text |
-| Any other key | Goes to the command box |
+| **Arrows**, **Home** / **End**, **Ctrl+Left** / **Ctrl+Right** | Move the caret |
+| **Page Up** / **Page Down**, **Ctrl+Home** / **Ctrl+End** | Move a page / to the top or bottom |
+| **Shift** + any of the above | Extend the selection |
+| **Ctrl+A** | Select all |
+| **Ctrl+C**, **Ctrl+Insert** or **Ctrl+Shift+C** | Copy the selection. Ctrl+C with nothing selected does nothing: it never stops a command from here |
+| **Esc** or **Ctrl+1** | Back to the command box |
+| Any printable key | Goes to the command box |
+
+New output does not clear or move your selection. While a command runs, typed characters still go to
+the command box.
 
 ## Side panel: History and Favourites
 
@@ -131,7 +138,9 @@ Get here with **Ctrl+2** (History), **Ctrl+3** (Favourites) or **F6**.
 4. Press **Ctrl+Down** to move it down the list. Press **Enter** to run it, or **Shift+Enter** to
    edit it first.
 5. Press **Esc** (or **Ctrl+1**) to get back to the command box.
-6. Press **Alt+P** to hide the panel and **Alt+P** again to bring it back.
+6. Press **Ctrl+4**, move with the arrows, select lines with **Shift+Down**, copy with
+   **Ctrl+Shift+C**, press **Esc**, then **Ctrl+Shift+V** to paste the text into the command box.
+7. Press **Alt+P** to hide the panel and **Alt+P** again to bring it back.
 
 The keys are the same in the dark and light themes. The focused part of the window always has a
 coloured border.

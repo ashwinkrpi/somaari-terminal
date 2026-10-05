@@ -43,7 +43,8 @@ Keys: Enter run · Up/Down history · Tab complete · Ctrl+C stop · Ctrl+D end 
       Ctrl+Shift+C/V copy/paste
       1–9 on an empty line pick from the last list of choices · Alt+E edit the AI's command
       Alt+R run · Alt+S stop · Ctrl+, settings · Ctrl+B or Alt+P show/hide the side panel
-      Ctrl+2 History · Ctrl+3 Favourites · Ctrl+1 or Esc back to the command box · F6 switch
+      Ctrl+2 History · Ctrl+3 Favourites · Ctrl+4 output (arrows/Shift select, Ctrl+C copy)
+      Ctrl+1 or Esc back to the command box · F6 cycle
 Side panel: Enter run · Shift+Enter insert · Menu/Shift+F10 menu · Ctrl+F filter
       History: Insert or * ★ · Favourites: Insert add · F2 edit · Delete · Ctrl+Up/Down move
 Every key: docs/KEYBOARD-SHORTCUTS.md"""

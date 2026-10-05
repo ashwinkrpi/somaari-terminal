@@ -883,6 +883,52 @@ End-of-stage report, then stop.
 
 ---
 
+### Stage 14 — Keyboard selection and copy in the output area
+
+Added after v0.1.0. Until now the output area could only be selected with the mouse.
+
+````text
+Stage 14 of docs/BUILD-PLAN.md. This prompt is complete; no need to open the plan.
+Read only gui/terminal_view.py, the focus/shortcut code in gui/main_window.py,
+and docs/KEYBOARD-SHORTCUTS.md.
+
+1. Go to output: new window shortcut Ctrl+4 -> MainWindow.focus_output() (next to
+   focus_input, registered in the existing QShortcut loop). F6 / Shift+F6 become a
+   three-stop cycle: command box -> output -> side panel (if visible) -> back.
+   Update cycle_focus.
+2. Caret + selection by keyboard: in TerminalView enable
+   Qt.TextInteractionFlag.TextSelectableByKeyboard alongside mouse selection
+   (visible caret when focused). Let Qt handle Arrows, Home/End, Ctrl+Left/Right,
+   Ctrl+Home/End, Page Up/Down and their Shift variants (extend selection).
+   Add Ctrl+A (select all). Keep Ctrl+Shift+C.
+3. Copy: Ctrl+Shift+C (existing) plus Ctrl+C when the output has a selection, and
+   Ctrl+Insert. With no selection, Ctrl+C in the output does nothing — it must
+   never stop a running command from there.
+4. Leave: Esc or Ctrl+1 returns to the command box. A printable character typed
+   in the output still goes to the command box (keep the _key_target forwarding).
+5. While a command runs: Ctrl+4 works, but typed characters still go to the input
+   (stdin mode) exactly as today. New output must not clear or scroll away the
+   user's selection; keep the pin-to-bottom behaviour only when already at the
+   bottom. Verify _insert (separate QTextCursor) leaves the user's cursor alone.
+6. Docs: update docs/KEYBOARD-SHORTCUTS.md (global table: Ctrl+4, F6 cycle;
+   "Output area" table), the help text in builtins.py if it lists shortcuts, and
+   add one CHANGELOG line.
+7. Tests (pytest-qt, offscreen, patched clipboard): Ctrl+4 focuses output; F6
+   cycle (panel hidden: input <-> output); Shift+Right x N selects and Ctrl+C
+   copies exactly that text; Ctrl+C with no selection emits no stop; Esc and
+   Ctrl+1 return to the input; a printable key from output lands in the input;
+   new output keeps an existing selection; Ctrl+L still clears.
+
+No timers or polling, no new dependencies, no change to security or routing.
+
+End-of-stage report, then stop.
+````
+
+**Done when:** from the command box, Ctrl+4 -> arrows -> Shift+Down selects lines -> Ctrl+Shift+C -> Esc -> Ctrl+Shift+V pastes the same text, with no mouse.
+**Commit:** `feat: stage 14 keyboard selection and copy in output` · tag `stage-14`
+
+---
+
 ## Part E — Test inputs and expected behaviour
 
 ### Routing

@@ -213,7 +213,8 @@ class MainWindow(QMainWindow):
         self.panel_button.setCheckable(True)
         self.panel_button.setToolTip(
             "Show or hide History and Favourites (Ctrl+B or Alt+P)\n"
-            "Ctrl+2 History · Ctrl+3 Favourites · Ctrl+1 or Esc back here · F6 switch"
+            "Ctrl+2 History · Ctrl+3 Favourites · Ctrl+4 output\n"
+            "Ctrl+1 or Esc back to the command box · F6 cycle"
         )
         self.panel = SidePanel(self.favourites, hist.panel_commands, self)
         self.status_label = QLabel()
@@ -259,8 +260,9 @@ class MainWindow(QMainWindow):
             ("Ctrl+1", self.focus_input),
             ("Ctrl+2", lambda: self.focus_panel(0)),
             ("Ctrl+3", lambda: self.focus_panel(1)),
-            ("F6", self.cycle_focus),
-            ("Shift+F6", self.cycle_focus),  # two areas: back = forward
+            ("Ctrl+4", self.focus_output),
+            ("F6", lambda: self.cycle_focus(1)),
+            ("Shift+F6", lambda: self.cycle_focus(-1)),
         ):
             QShortcut(QKeySequence(keys), self).activated.connect(slot)
 
@@ -270,6 +272,7 @@ class MainWindow(QMainWindow):
         self.input.clear_requested.connect(self._expire_chooser)
         self.input.copy_requested.connect(self.copy_selection)
         self.output.copy_requested.connect(self.copy_selection)
+        self.output.leave_requested.connect(self.focus_input)
         self.output.link_activated.connect(self._on_link)
         self.input.eof_requested.connect(self._on_eof)
         self.input.edit_requested.connect(self.edit_proposal)
@@ -1220,14 +1223,27 @@ class MainWindow(QMainWindow):
             self.toggle_panel()
         self.panel.focus_tab(tab)
 
-    def cycle_focus(self) -> None:
-        """F6: command box ↔ the panel's current tab (just the box while the panel is hidden)."""
+    def focus_output(self) -> None:
+        """Ctrl+4: the output area, with a caret to select and copy from."""
+        self.output.setFocus()
+
+    def cycle_focus(self, step: int = 1) -> None:
+        """F6 / Shift+F6: command box → output → panel's current tab (if shown) → back."""
+        stops = ["input", "output"] + ([] if self.panel.isHidden() else ["panel"])
         focus = QApplication.focusWidget()
-        in_panel = focus is not None and self.panel.isAncestorOf(focus)
-        if in_panel or self.panel.isHidden():
-            self.focus_input()
+        if focus is not None and self.panel.isAncestorOf(focus):
+            here = "panel"
+        elif focus is self.output:
+            here = "output"
         else:
+            here = "input"
+        target = stops[(stops.index(here) + step) % len(stops)] if here in stops else "input"
+        if target == "panel":
             self.panel.focus_tab(self.panel.tabs.currentIndex())
+        elif target == "output":
+            self.focus_output()
+        else:
+            self.focus_input()
 
     def insert_command(self, command: str) -> None:
         """A panel row clicked: the command goes into the input, to edit or run."""
