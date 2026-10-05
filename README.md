@@ -364,6 +364,11 @@ Built with Python, PySide6, pydantic v2, tree-sitter-bash, the TypeSafe SDK, htt
 Anthropic SDK. The reason for each dependency is in [docs/DECISIONS.md](docs/DECISIONS.md), and
 changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
+## License
+
+MIT, see [LICENSE](LICENSE). The software comes with no warranty; review AI-suggested
+commands before running them.
+
 <div align="center">
 <br>
 <sub>Made for a Raspberry Pi 5 on the desk.</sub>
