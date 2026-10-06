@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 
 import pytest
@@ -127,3 +128,18 @@ def test_release_happens_after_the_callers_done_slots(qtbot, pool):
     # Cross-thread `done` is one queued event per slot: waitSignal can return before the
     # pool's release slot has run, so wait for it rather than asserting at once.
     qtbot.waitUntil(lambda: worker._fn is None, timeout=2000)
+
+
+@pytest.mark.skipif(sys.version_info >= (3, 12), reason="None is immortal from Python 3.12")
+def test_pool_does_not_leak_none_references(qtbot, pool):
+    # PySide6 6.8.1+ drops a reference to None per start(); on 3.11 that ends in a
+    # "deallocating None" abort. Fails if the 6.8.0.x pin in pyproject.toml is loosened.
+    def run_batch():
+        workers = [pool.start(Worker(lambda ctx: None)) for _ in range(50)]
+        qtbot.waitUntil(lambda: pool.active_count == 0, timeout=5000)
+        return workers
+
+    run_batch()  # warm up caches that legitimately hold None
+    before = sys.getrefcount(None)
+    run_batch()
+    assert sys.getrefcount(None) - before > -25

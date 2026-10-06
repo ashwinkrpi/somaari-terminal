@@ -108,3 +108,4 @@
 - [2026-10-06] Project website: static site/index.html + GitHub Pages deploy workflow, README link — a public landing page with install and safety summary
 - [2026-10-06] Public-release final verification: secret re-scan, fresh-venv install, lint and 1661 tests pass — confirms the tree is ready to go public
 - [2026-10-06] test_worker.py: wait for the pool's release slot instead of asserting right after `done` (3 tests) — cross-thread signals queue one event per slot, so under CPU load the check ran before release and CI could go red
+- [2026-10-06] pyproject: on Python 3.11 pin PySide6-Essentials to 6.8.0.x; regression test for the None-refcount leak — 6.8.1+ drop a reference to None per QThreadPool.start(), which aborted CI ("deallocating None")
