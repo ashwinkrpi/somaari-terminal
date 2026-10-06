@@ -263,6 +263,7 @@ class CommandHistory:
         self.path = path  # None = not saved
         self.max_entries = max_entries
         self._lock = threading.Lock()
+        self._pending: deque[str] = deque()  # queued on the GUI thread, written by flush()
 
     def load(self) -> list[str]:
         if self.path is None:
@@ -279,15 +280,31 @@ class CommandHistory:
 
     def append(self, command: str) -> None:
         """Save one command (redacted, one line). Blocking write: fine on the worker pool."""
-        if self.path is None or not command.strip():
+        self.queue(command)
+        self.flush()
+
+    def queue(self, command: str) -> None:
+        """Non-blocking (GUI thread): remember a command for the next flush(), in typing order."""
+        if self.path is not None and command.strip():
+            self._pending.append(command)
+
+    def flush(self) -> None:
+        """Write every queued command, oldest first. Blocking: run it on the worker pool.
+
+        Each command queues before its flush job starts, and the lock makes one job drain the
+        queue at a time, so the file keeps typing order even when two jobs run at once.
+        """
+        if self.path is None:
             return
-        line = clip(redact_text(" ".join(command.split("\n")).strip()), MAX_INPUT_CHARS)
         with self._lock:
-            try:
-                private_dir(self.path.parent)
-                _append(self.path, line + "\n")
-            except OSError as e:
-                log.warning("could not save command history: %s", e.strerror or e)
+            while self._pending:
+                command = self._pending.popleft()
+                line = clip(redact_text(" ".join(command.split("\n")).strip()), MAX_INPUT_CHARS)
+                try:
+                    private_dir(self.path.parent)
+                    _append(self.path, line + "\n")
+                except OSError as e:
+                    log.warning("could not save command history: %s", e.strerror or e)
 
     def _rewrite(self, lines: list[str]) -> None:
         if self.path is None:

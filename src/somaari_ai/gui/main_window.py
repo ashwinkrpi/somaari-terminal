@@ -1193,7 +1193,8 @@ class MainWindow(QMainWindow):
     def _save_command(self, command: str) -> None:
         saver = self.command_history
         if saver.path is not None:
-            self.pool.start(Worker(lambda ctx: saver.append(command), name="history"))
+            saver.queue(command)  # in typing order; the job may run beside an earlier one
+            self.pool.start(Worker(lambda ctx: saver.flush(), name="history"))
 
     # --- side panel ------------------------------------------------------------------------
 
