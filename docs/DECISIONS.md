@@ -248,7 +248,7 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 - 2026-09-28 — Context sent: `GenContext` (request capped + redacted, OS, shell name, cwd per
   `share_paths`). No candidate names: Stage 7 candidates are gathered only for open_*, and listing
   files for every shell request would be a privacy cost. The prompt tells the model the command
-  runs in `current_folder` and to call it `.` — the first live run produced `find ashwin …` from
+  runs in `current_folder` and to call it `.` — the first live run produced `find <username> …` from
   the folder *name* (it was confirm-gated).
 - 2026-09-28 — "summarise that" is detected in code (`refers_to_last_output`: verb + that/this/it/
   the output/above, ≤12 words, no `: text` of its own). The window keeps the ANSI-stripped tail of

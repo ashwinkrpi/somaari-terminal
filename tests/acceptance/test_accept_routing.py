@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import os
-import time
+from datetime import datetime, timedelta
 
 import pytest
 from generator_fakes import err, proposal_json
@@ -212,7 +212,9 @@ def test_open_the_readme(term, isolated_home):
 def test_open_the_pdf_downloaded_yesterday(term, isolated_home):
     downloads = isolated_home / "Downloads"
     downloads.mkdir()
-    yesterday = time.time() - 26 * 3600
+    # Noon of yesterday: "now - 26h" is two calendar days ago between 00:00 and 02:00.
+    noon = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
+    yesterday = (noon - timedelta(days=1)).timestamp()
     for name in ("invoice.pdf", "photo.jpg", "notes.txt"):
         (downloads / name).write_bytes(b"x")
         os.utime(downloads / name, (yesterday, yesterday))
