@@ -1,0 +1,44 @@
+name: Bug report
+description: Something in somaari-ai does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Never paste API keys or the contents of your `.env` file.
+  - type: input
+    id: version
+    attributes:
+      label: somaari-ai version
+      description: Output of `somaari-ai --version`.
+      placeholder: somaari-ai 1.0.5
+    validations:
+      required: true
+  - type: input
+    id: pi-model
+    attributes:
+      label: Raspberry Pi model
+      placeholder: Raspberry Pi 5, 8 GB
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and desktop
+      description: e.g. output of `cat /etc/os-release | head -1` and your desktop session.
+      placeholder: Debian 12 / Twister OS, XFCE, X11
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you typed, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log excerpt (optional)
+      description: Relevant lines from the somaari-ai log. Logs are redacted, but check them before pasting.
+      render: text
