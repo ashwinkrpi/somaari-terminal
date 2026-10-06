@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>somaari-ai</title>
+<meta name="description" content="A smart terminal for the Raspberry Pi 5: type commands or plain English; AI suggestions pass a local safety policy before anything runs.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #fafafa; --fg: #1f2328; --muted: #59636e; --card: #ffffff;
+    --border: #d1d9e0; --accent: #c51a4a; --code-bg: #f0f2f4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --card: #161b22;
+      --border: #30363d; --accent: #ff6b8b; --code-bg: #1f242c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  header { display: flex; align-items: center; gap: 16px; }
+  header img { width: 56px; height: 56px; }
+  h1 { margin: 0; font-size: 2rem; }
+  h2 { margin-top: 2.2em; font-size: 1.3rem; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+  .tagline { color: var(--muted); margin: 4px 0 0; }
+  a { color: var(--accent); }
+  code, pre { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.9em; }
+  code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code-bg); padding: 12px 14px; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  .shot {
+    margin: 28px 0; padding: 48px 16px; text-align: center; color: var(--muted);
+    border: 2px dashed var(--border); border-radius: 8px; background: var(--card);
+  }
+  .warn {
+    border-left: 4px solid var(--accent); background: var(--card);
+    padding: 10px 14px; border-radius: 4px;
+  }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  nav.links { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+  footer { margin-top: 48px; color: var(--muted); font-size: 0.9em; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.svg" alt="">
+    <div>
+      <h1>somaari-ai</h1>
+      <p class="tagline">A smart terminal for the Raspberry Pi 5.</p>
+    </div>
+  </header>
+
+  <p>Type what you'd type in a terminal, or just say what you want. Deterministic input runs
+  locally. Only ambiguous input goes to AI, and nothing AI suggests runs without passing a local
+  safety policy. The app works fully offline and without any API keys.</p>
+
+  <!-- TODO: screenshot -->
+  <div class="shot">Screenshot coming soon</div>
+
+  <h2 id="requirements">Requirements</h2>
+  <ul>
+    <li>Raspberry Pi 5 (reference machine: 8 GB, Debian 12 / Twister OS, XFCE)</li>
+    <li>Linux with an X11 session</li>
+    <li>Python 3.11 or newer with <code>venv</code> (<code>sudo apt install python3-venv</code> if missing)</li>
+    <li><code>xdg-open</code> (<code>xdg-utils</code>)</li>
+  </ul>
+
+  <h2 id="install">Install</h2>
+<pre><code>git clone https://github.com/ashwinkrpi/somaari-ai.git
+cd somaari-ai
+./install.sh
+./run.sh            # or: XFCE menu → System → somaari-ai</code></pre>
+  <p><code>install.sh</code> never uses sudo and installs nothing system-wide: it creates a
+  virtual environment in the checkout, your config and data folders, and a menu entry.
+  Remove it with <code>./uninstall.sh</code>.</p>
+
+  <h2 id="keys">API keys (all optional)</h2>
+  <p>Put keys in <code>.env</code> in the checkout (created by <code>install.sh</code> with mode
+  600), or in <code>~/.config/somaari-ai/.env</code>. Without keys, everything except AI works.</p>
+  <table>
+    <tr><th>Key</th><th>Enables</th></tr>
+    <tr><td><code>TYPESAFE_API_KEY</code></td><td>AI routing of plain English (Jev)</td></tr>
+    <tr><td><code>OPENROUTER_API_KEY</code></td><td>AI commands and answers via OpenRouter's free models (tried first)</td></tr>
+    <tr><td><code>ANTHROPIC_API_KEY</code></td><td>Claude as the fallback generator</td></tr>
+  </table>
+
+  <h2 id="safety">Safety</h2>
+  <p class="warn">AI-suggested commands come with no warranty. Review every command before you
+  run it.</p>
+  <ul>
+    <li>Every command is parsed and checked by a local policy: dangerous patterns are
+    <strong>blocked</strong>, risky ones need <strong>confirmation</strong>. No AI output can
+    lower that verdict.</li>
+    <li>Data leaves the device only when a key is set: unplaced input goes to TypeSafe (Jev),
+    plain-English command requests go to OpenRouter, then Anthropic, with secrets masked.
+    <code>privacy.allow_cloud: false</code> stops all cloud calls.</li>
+    <li>Keys live only in <code>.env</code>; they are never logged or passed to commands you run.</li>
+  </ul>
+  <p>Details: <a href="https://github.com/ashwinkrpi/somaari-ai/blob/main/docs/SAFETY.md">SAFETY.md</a>.</p>
+
+  <h2 id="links">Links</h2>
+  <nav class="links">
+    <a href="https://github.com/ashwinkrpi/somaari-ai#readme">README</a>
+    <a href="https://github.com/ashwinkrpi/somaari-ai/blob/main/docs/SAFETY.md">Safety</a>
+    <a href="https://github.com/ashwinkrpi/somaari-ai/releases">Releases</a>
+    <a href="https://github.com/ashwinkrpi/somaari-ai/blob/main/CHANGELOG.md">Changelog</a>
+    <a href="https://github.com/ashwinkrpi/somaari-ai/blob/main/SECURITY.md">Report a vulnerability</a>
+  </nav>
+
+  <footer>MIT licensed · Linux only for v1</footer>
+</main>
+</body>
+</html>
