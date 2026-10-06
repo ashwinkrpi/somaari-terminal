@@ -110,3 +110,4 @@
 - [2026-10-06] test_worker.py: wait for the pool's release slot instead of asserting right after `done` (3 tests) — cross-thread signals queue one event per slot, so under CPU load the check ran before release and CI could go red
 - [2026-10-06] pyproject: on Python 3.11 pin PySide6-Essentials to 6.8.0.x; regression test for the None-refcount leak — 6.8.1+ drop a reference to None per QThreadPool.start(), which aborted CI ("deallocating None")
 - [2026-10-06] CI installs xdg-utils and builds the venv at .venv — install.sh needs xdg-open and run.sh/script tests expect <repo>/.venv; 7 tests failed on the runner without them
+- [2026-10-06] Command history keeps typing order: commands queue on the GUI thread and one flush job at a time writes them in order — two save jobs on the 2-thread pool could reorder the file, so Up-arrow recall after a restart was out of order (seen on CI)

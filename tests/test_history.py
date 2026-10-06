@@ -1,5 +1,6 @@
 import json
 import stat
+import threading
 
 from somaari_ai.history import (
     COMMANDS_FILE,
@@ -159,6 +160,27 @@ def test_command_history_saved_redacted(tmp_path):
     assert SECRET not in path.read_text()
     assert CommandHistory(path).load() == ["ls -la", "export ANTHROPIC_API_KEY=[REDACTED]"]
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_command_history_keeps_typing_order_with_concurrent_flushes(tmp_path):
+    # The window queues each command on the GUI thread and flushes on a 2-thread pool;
+    # flush jobs racing each other must not reorder the file.
+    path = tmp_path / "history" / COMMANDS_FILE
+    h = CommandHistory(path)
+    n = 50
+    gate = threading.Barrier(n)  # every flush starts together, the worst case for ordering
+
+    def flush():
+        gate.wait()
+        h.flush()
+
+    threads = [threading.Thread(target=flush) for _ in range(n)]
+    for i, t in enumerate(threads):
+        h.queue(f"cmd {i}")
+        t.start()
+    for t in threads:
+        t.join()
+    assert CommandHistory(path).load() == [f"cmd {i}" for i in range(n)]
 
 
 def test_command_history_trimmed_on_load(tmp_path):
