@@ -25,7 +25,8 @@ without passing a local safety policy.
 [Security](#-security-model) ·
 [Config](#%EF%B8%8F-configuration) ·
 [Troubleshooting](#-troubleshooting) ·
-[Safety](docs/SAFETY.md)
+[Safety](docs/SAFETY.md) ·
+[Website](https://ashwinkrpi.github.io/somaari-ai/)
 
 </div>
 

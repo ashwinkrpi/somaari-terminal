@@ -42,3 +42,27 @@ def test_dependabot_covers_pip_and_actions_monthly():
 def test_bug_report_asks_for_pi_os_and_version():
     ids = {item.get("id") for item in _load(GH / "ISSUE_TEMPLATE/bug_report.yml")["body"]}
     assert {"version", "pi-model", "os"} <= ids
+
+
+def test_pages_deploys_site_with_minimal_permissions():
+    text = (GH / "workflows/pages.yml").read_text(encoding="utf-8")
+    pages = _load(GH / "workflows/pages.yml")
+    push = pages[True]["push"]
+    assert push["branches"] == ["main"] and push["paths"] == ["site/**"]
+    assert pages["permissions"] == {"contents": "read"}
+    job = pages["jobs"]["deploy"]
+    assert job["permissions"] == {"contents": "read", "pages": "write", "id-token": "write"}
+    uses = [step.get("uses", "") for step in job["steps"]]
+    assert any(u.startswith("actions/upload-pages-artifact@") for u in uses)
+    assert any(u.startswith("actions/deploy-pages@") for u in uses)
+    upload = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/upload-pages"))
+    assert upload["with"]["path"] == "site"
+    assert "pull_request_target" not in text and "secrets." not in text
+
+
+def test_site_page_is_self_contained():
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    for needle in ("./install.sh", "git clone", "TYPESAFE_API_KEY", "SAFETY.md", "/releases"):
+        assert needle in html
+    assert "<script" not in html  # static page, no build step or third-party JS
+    assert (ROOT / "site/icon.svg").is_file()

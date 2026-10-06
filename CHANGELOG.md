@@ -105,3 +105,4 @@
 - [2026-10-06] CLAUDE.md, docs/BUILD-PLAN.md, .claude/settings.json untracked and git-ignored (kept locally) — private dev notes, not part of the public repo
 - [2026-10-06] Release stage 3: docs/SAFETY.md, SECURITY.md, CONTRIBUTING.md, README no-warranty + data-leaving notice — repo is going public
 - [2026-10-06] GitHub CI (ruff + offscreen pytest on arm64, read-only token), Dependabot, bug-report issue template — checks every push/PR before the repo goes public
+- [2026-10-06] Project website: static site/index.html + GitHub Pages deploy workflow, README link — a public landing page with install and safety summary
