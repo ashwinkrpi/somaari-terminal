@@ -39,7 +39,7 @@ PROMPTS_DIR = DEFAULT_CONFIG_PATH.parents[1] / "prompts"
 COMMAND_PROMPT = "command_generator.txt"
 ANSWER_PROMPT = "answer.txt"
 
-# Messages from docs/BUILD-PLAN.md Part E.
+# Messages from the build plan's acceptance list.
 NO_GENERATOR_MESSAGE = "No AI generator available."
 BAD_PROPOSAL_MESSAGE = "Router error: invalid proposal received."
 UNAVAILABLE_PREFIX = "AI generator unavailable"

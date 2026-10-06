@@ -48,7 +48,7 @@ from somaari_ai.session import Session
 
 log = logging.getLogger(__name__)
 
-# Messages from docs/BUILD-PLAN.md Part E.
+# Messages from the build plan's acceptance list.
 UNAVAILABLE_MESSAGE = "AI routing unavailable — type a command, path or URL."
 BAD_DECISION_MESSAGE = "Router error: invalid decision received."
 UNSURE_MESSAGE = "I couldn't confidently work out what you want."
@@ -62,7 +62,7 @@ MAX_CHOICES = 5
 # Jev intents that need the generator (an LLM) to be carried out.
 GENERATOR_INTENTS = frozenset({"shell_request", "ask_ai"})
 
-# The no-generator chooser: action id → label (docs/BUILD-PLAN.md Stage 8 item 4).
+# The no-generator chooser: action id → label (build plan, Stage 8).
 NO_GENERATOR_ACTIONS: dict[str, str] = {
     "search": "search the web for it",
     "type": "type the command myself",
