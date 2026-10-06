@@ -24,9 +24,16 @@ without passing a local safety policy.
 [Privacy](#-privacy) ·
 [Security](#-security-model) ·
 [Config](#%EF%B8%8F-configuration) ·
-[Troubleshooting](#-troubleshooting)
+[Troubleshooting](#-troubleshooting) ·
+[Safety](docs/SAFETY.md)
 
 </div>
+
+<!-- TODO: screenshot -->
+
+> [!WARNING]
+> AI-suggested commands come with no warranty. Review every command before you run it.
+> **Data leaving the device:** see [docs/SAFETY.md](docs/SAFETY.md#data-leaving-the-device).
 
 ---
 
@@ -362,7 +369,8 @@ scripts/ship.py major                                # bigger bump: minor, major
 
 Built with Python, PySide6, pydantic v2, tree-sitter-bash, the TypeSafe SDK, httpx and the
 Anthropic SDK. The reason for each dependency is in [docs/DECISIONS.md](docs/DECISIONS.md), and
-changes are listed in [CHANGELOG.md](CHANGELOG.md).
+changes are listed in [CHANGELOG.md](CHANGELOG.md). See [CONTRIBUTING.md](CONTRIBUTING.md) for
+pull requests and [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 ## License
 
