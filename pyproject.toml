@@ -12,8 +12,10 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
-    # Essentials only (QtCore/QtGui/QtWidgets); capped at 6.8.x by glibc 2.36 — see docs/DECISIONS.md
-    "PySide6-Essentials>=6.8,<6.9",
+    # Essentials only (QtCore/QtGui/QtWidgets); capped at 6.8.x by glibc 2.36. On Python 3.11
+    # only 6.8.0.x: 6.8.1+ drop a reference to None per QThreadPool.start() — see docs/DECISIONS.md
+    "PySide6-Essentials>=6.8,<6.8.1; python_version < '3.12'",
+    "PySide6-Essentials>=6.8,<6.9; python_version >= '3.12'",
     "pydantic>=2.6,<3",
     "PyYAML>=6.0",
     "python-dotenv>=1.0",

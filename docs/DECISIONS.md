@@ -721,6 +721,12 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   replaces the native focus frame.
 - 2026-10-04 — Row menus are shown via `SidePanel.popup_menu()`. — Tests patch it on the instance;
   patching `QMenu.exec` on the class doesn't reach PySide's C++ method, and a real popup blocks.
+- 2026-10-06 — On Python 3.11, PySide6-Essentials is pinned to 6.8.0.x. — From 6.8.1 (still in
+  6.11.2) every `QThreadPool.start()` and every `Signal(object).emit(None)` drops one reference to
+  `None`; on 3.11 `None` is not immortal, so a long run hits "Fatal Python error: none_dealloc"
+  (CI on ubuntu-24.04-arm got 6.8.3 and aborted mid-suite; reproduced in a python:3.11 Debian 13
+  container). 3.12+ makes `None` immortal, so the 6.8.x range stays there. The Pi gets 6.8.0.2
+  either way. `tests/test_worker.py::test_pool_does_not_leak_none_references` guards the pin.
 
 ## Deferred
 
