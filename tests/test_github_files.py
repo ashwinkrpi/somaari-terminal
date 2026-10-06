@@ -33,6 +33,15 @@ def test_ci_is_least_privilege_and_secret_free():
     assert any(step.get("env", {}).get("QT_QPA_PLATFORM") == "offscreen" for step in job["steps"])
 
 
+def test_ci_matches_the_install_layout():
+    # install.sh requires xdg-open, and run.sh / tests/test_scripts.py need the venv at <repo>/.venv
+    job = _load(GH / "workflows/ci.yml")["jobs"]["test"]
+    runs = " ".join(step.get("run", "") for step in job["steps"])
+    assert "xdg-utils" in runs
+    assert "python -m venv .venv" in runs
+    assert ".venv/bin/pytest" in runs and ".venv/bin/ruff check" in runs
+
+
 def test_dependabot_covers_pip_and_actions_monthly():
     updates = _load(GH / "dependabot.yml")["updates"]
     assert {u["package-ecosystem"] for u in updates} == {"pip", "github-actions"}
