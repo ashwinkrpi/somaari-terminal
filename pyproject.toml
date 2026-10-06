@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "somaari-ai"
-version = "1.0.5"
+version = "1.0.6"
 description = "Smart terminal for Raspberry Pi 5: shell, openers and AI-assisted commands"
 readme = "README.md"
 license = "MIT"
