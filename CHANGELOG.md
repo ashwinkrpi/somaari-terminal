@@ -100,3 +100,5 @@
 - [2026-10-05] Output view ignores bare Shift/Ctrl/Alt/Meta presses — they were forwarded to the command box, stealing focus before Shift+Arrow selection
 - [2026-10-05] README: use `open`/`launch`/`start` to start GUI apps detached; troubleshooting entry for apps that keep the command running — chromium/Python apps block the command box when typed as shell commands
 - [2026-10-06] MIT LICENSE, `license` metadata in pyproject (setuptools>=77), README License section — needed before the repo goes public
+- [2026-10-06] Release stage 1: generic ENVIRONMENT.md, no personal paths/usernames in docs — repo is going public
+- [2026-10-06] Acceptance test for "PDF downloaded yesterday" uses noon of yesterday — `now - 26h` read as "2 days ago" between 00:00 and 02:00

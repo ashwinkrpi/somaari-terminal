@@ -1,57 +1,34 @@
-# Environment — Stage 0 inspection
+# Environment — reference machine
 
-Inspected 2026-09-27 on the dev Pi. Snapshot only; re-check if the OS is upgraded.
+Reference machine: Raspberry Pi 5, 8 GB, Debian 12 (bookworm) / Twister OS, X11 (XFCE).
+Inspected 2026-09-27 at Stage 0. Snapshot only; re-check if the OS is upgraded.
 
 ## System
 
 | Item | Value |
 |---|---|
-| `python3 --version` | Python 3.11.2 |
-| `uname -a` | Linux raspberrypi5 6.12.96+rpt-rpi-v8 #1 SMP PREEMPT Debian 1:6.12.96-1+rpt1 (2026-07-24) aarch64 GNU/Linux |
-| `/etc/os-release` | Debian GNU/Linux 12 (bookworm), VERSION_ID=12 (Twister OS base) |
+| Python | 3.11.2 |
+| Kernel | Linux 6.12 (rpt-rpi-v8), aarch64 |
+| OS | Debian GNU/Linux 12 (bookworm), Twister OS base |
 | glibc | 2.36 |
-| `nproc` | 4 |
-| `free -h` | Mem 7.8Gi total, 5.4Gi used, 517Mi free, 2.4Gi available · Swap 8.0Gi, 1.7Gi used |
-| `df -h ~` | /dev/nvme0n1p2 235G, 138G used, 92G avail (61%) |
-| Login shell | /usr/bin/zsh |
+| CPU / RAM | 4 cores / 8 GB (memory is shared with other services, so keep the app lean) |
 
 ## Desktop session
 
 | Variable | Value |
 |---|---|
 | XDG_CURRENT_DESKTOP | XFCE |
-| DESKTOP_SESSION | lightdm-xsession |
 | XDG_SESSION_TYPE | **x11** (no WAYLAND_DISPLAY) |
-| DISPLAY | :0.0 |
 
-## Tools (`command -v`)
+## Tools the app relies on
 
-| Tool | Path |
-|---|---|
-| bash | /usr/bin/bash |
-| zsh | /usr/bin/zsh |
-| xdg-open | /usr/bin/xdg-open |
-| xdg-mime | /usr/bin/xdg-mime |
-| thunar | /usr/bin/thunar |
-| xfce4-terminal | /usr/bin/xfce4-terminal |
-| brave-browser | /usr/bin/brave-browser |
-| firefox | **missing** |
-| chromium | /usr/bin/chromium |
-| chromium-browser | /usr/bin/chromium-browser |
-| code | /usr/bin/code |
-| ollama | /usr/local/bin/ollama |
-| git | /usr/bin/git |
-| curl | /usr/bin/curl |
-
-## Default handlers
-
-- `xdg-settings get default-web-browser` → `brave-browser.desktop`
-- `xdg-mime query default application/pdf` → `atril.desktop`
+- `bash`, `xdg-open`, `xdg-mime`, `git`, `curl`; a terminal (`xfce4-terminal`) and file manager
+  (`thunar`) for hand-offs. Browser and other apps are whatever the user has installed; the app
+  goes through `xdg-open` and config, never a hard-coded app.
 
 ## Relevant apt packages
 
-Installed: python3-venv, python3-gi (3.42.2), libxcb-cursor0 (needed by Qt ≥ 6.5 xcb plugin), libegl1, libgl1.
-Not installed: gir1.2-gtk-4.0 (so GTK4 is not usable today without apt install).
+Needed by Qt ≥ 6.5's xcb plugin: libxcb-cursor0, libegl1, libgl1, libxkbcommon0.
 
 ## PySide6 test (throwaway venv in /tmp, removed afterwards)
 
@@ -67,10 +44,7 @@ Not installed: gir1.2-gtk-4.0 (so GTK4 is not usable today without apt install).
 
 ## Ollama
 
-- Binary installed; systemd service `ollama` is **inactive and disabled**;
-  `curl -s localhost:11434/api/tags` → no response.
-- Models on disk (`/usr/share/ollama/.ollama/models`): `llama3.2:latest`, `qwen2.5-coder:3b`,
-  `nomic-embed-text:latest`, `LiquidAI/lfm2.5-1.2b-instruct:latest`.
+- Optional and off by default. The app detects a running server; it never starts it or pulls models.
 
 ## TypeSafe / Jev
 
@@ -86,19 +60,18 @@ Not installed: gir1.2-gtk-4.0 (so GTK4 is not usable today without apt install).
   wheel is ever missing; revisit if the OS moves to Debian 13.
 
 **Defaults**
-- Browser: open URLs with `xdg-open` (currently Brave). Config fallback list: `brave-browser`, `chromium`.
-  Don't reference firefox; it isn't installed.
+- Browser: open URLs with `xdg-open` (the user's default). Config holds a fallback list.
 - Terminal for interactive/full-screen handoff: `xfce4-terminal`.
 - File manager: `thunar`, reached via `xdg-open` for directories; files open in their MIME default
-  (PDF → Atril).
+  (e.g. PDF → the desktop's PDF viewer).
 - Shell for the PTY executor: `bash` (predictable for AI-generated commands), even though the
-  login shell is zsh. Make it configurable.
+  login shell may differ. Make it configurable.
 - AI generator (decided after this inspection, see ARCHITECTURE.md): Claude API → OpenRouter.
-  Ollama stays optional/off; if enabled, `qwen2.5-coder:3b` or the lighter `lfm2.5-1.2b-instruct`.
+  Ollama stays optional/off; if enabled, prefer a small (≤3B) model.
 
 **Risks**
-- Memory pressure: only ~2.4 GiB available with swap already in use. A 3B Ollama model (~2–3 GB)
-  will push into swap alongside n8n/Docker. Keep Ollama optional, prefer the smallest model that
+- Memory pressure: other services may share the Pi's RAM. A 3B Ollama model (~2–3 GB) can push
+  into swap. Keep Ollama optional, prefer the smallest model that
   works, and keep the app itself lean (48 MB baseline for Qt; lazy-import the rest).
 - Ollama is off by default. The app must show "Ollama not running", not try to start it.
 - `TYPESAFE_API_KEY` is unset. Needed from Stage 6; until then everything must work deterministically.
