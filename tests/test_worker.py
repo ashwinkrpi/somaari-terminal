@@ -43,7 +43,7 @@ def test_streams_output_then_finishes(qtbot, pool):
         ("finished", 42),
         ("done",),
     ]
-    assert pool.active_count == 0
+    qtbot.waitUntil(lambda: pool.active_count == 0, timeout=2000)
 
 
 def test_failure_is_reported_redacted(qtbot, pool):
@@ -109,10 +109,10 @@ def test_finished_workers_are_freed(qtbot, pool):
     refs = weakref.ref(worker), weakref.ref(payload)
     with qtbot.waitSignal(worker.signals.done, timeout=2000):
         pool.start(worker)
+    qtbot.waitUntil(lambda: pool.active_count == 0, timeout=2000)
     del worker, payload
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
     gc.collect()
-    assert pool.active_count == 0
     assert refs[0]() is None and refs[1]() is None
 
 
@@ -124,4 +124,6 @@ def test_release_happens_after_the_callers_done_slots(qtbot, pool):
     with qtbot.waitSignal(worker.signals.done, timeout=2000):
         pool.start(worker)
     assert seen == [5, True]
-    assert worker._fn is None
+    # Cross-thread `done` is one queued event per slot: waitSignal can return before the
+    # pool's release slot has run, so wait for it rather than asserting at once.
+    qtbot.waitUntil(lambda: worker._fn is None, timeout=2000)
