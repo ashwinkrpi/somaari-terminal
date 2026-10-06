@@ -166,7 +166,7 @@ flowchart LR
 Full walkthroughs: [docs/WORKFLOW.md](docs/WORKFLOW.md) (component flows) ·
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (design and rules) ·
 [docs/KEYBOARD-SHORTCUTS.md](docs/KEYBOARD-SHORTCUTS.md) (every key) ·
-[docs/DECISIONS.md](docs/DECISIONS.md) · [docs/BUILD-PLAN.md](docs/BUILD-PLAN.md).
+[docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## 🔒 Privacy
 

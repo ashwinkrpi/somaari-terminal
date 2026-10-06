@@ -1,7 +1,7 @@
 # somaari-ai — Manual acceptance checklist (live)
 
 Run this on the Pi's desktop with live Jev and OpenRouter/Claude, in the order below (it follows
-docs/BUILD-PLAN.md Part E). The automated version of every row, with Jev and the generator faked,
+the acceptance list of the build plan). The automated version of every row, with Jev and the generator faked,
 is `tests/acceptance/` — this list checks the real services, real apps and the real desktop.
 
 Fill in **What happened** as you go: ✅ if it matched, otherwise what you saw (paste the `[AI] …`

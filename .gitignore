@@ -50,3 +50,8 @@ build/
 node_modules/
 coverage/
 
+
+# Private dev notes (Claude Code rules, build plan, local settings)
+CLAUDE.md
+docs/BUILD-PLAN.md
+.claude/settings.json

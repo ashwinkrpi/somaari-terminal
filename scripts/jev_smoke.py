@@ -26,7 +26,7 @@ from somaari_ai.openers import AppRegistry
 from somaari_ai.router import gate_for, make_gatherer, route_ai
 from somaari_ai.session import Session
 
-# (input, expected Jev option or None) — from docs/BUILD-PLAN.md Part E, plus a few extra intents.
+# (input, expected Jev option or None) — from the acceptance list, plus a few extra intents.
 CASES = [
     ("find Raspberry Pi Python tutorials", "web_search"),
     ("show me the files here", "shell_request"),

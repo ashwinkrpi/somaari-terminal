@@ -1,4 +1,4 @@
-"""Acceptance harness for docs/BUILD-PLAN.md Part E: the real MainWindow, Jev and generator faked.
+"""Acceptance harness for the acceptance list: the real MainWindow, Jev and generator faked.
 
 `term.submit(text)` types a line into the window the way a user would and reports how it was
 routed (the turn's route/source), every security.validate() verdict on the way, and what would
