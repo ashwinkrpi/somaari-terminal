@@ -106,3 +106,4 @@
 - [2026-10-06] Release stage 3: docs/SAFETY.md, SECURITY.md, CONTRIBUTING.md, README no-warranty + data-leaving notice — repo is going public
 - [2026-10-06] GitHub CI (ruff + offscreen pytest on arm64, read-only token), Dependabot, bug-report issue template — checks every push/PR before the repo goes public
 - [2026-10-06] Project website: static site/index.html + GitHub Pages deploy workflow, README link — a public landing page with install and safety summary
+- [2026-10-06] Public-release final verification: secret re-scan, fresh-venv install, lint and 1661 tests pass — confirms the tree is ready to go public
