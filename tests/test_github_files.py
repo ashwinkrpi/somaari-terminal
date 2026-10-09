@@ -48,6 +48,14 @@ def test_dependabot_covers_pip_and_actions_monthly():
     assert all(u["schedule"]["interval"] == "monthly" for u in updates)
 
 
+def test_dependabot_never_proposes_pyside6_past_the_glibc_cap():
+    pip = next(
+        u for u in _load(GH / "dependabot.yml")["updates"] if u["package-ecosystem"] == "pip"
+    )
+    rules = {r["dependency-name"]: r["versions"] for r in pip["ignore"]}
+    assert rules["pyside6-essentials"] == [">=6.9"]
+
+
 def test_bug_report_asks_for_pi_os_and_version():
     ids = {item.get("id") for item in _load(GH / "ISSUE_TEMPLATE/bug_report.yml")["body"]}
     assert {"version", "pi-model", "os"} <= ids
