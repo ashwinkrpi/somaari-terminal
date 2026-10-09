@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    ignore:
+      # Pinned to 6.8.x: newer wheels need glibc > 2.36 (Pi OS / Debian 12) — see docs/DECISIONS.md
+      - dependency-name: pyside6-essentials
+        versions: [">=6.9"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

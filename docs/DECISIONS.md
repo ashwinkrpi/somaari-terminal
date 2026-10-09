@@ -761,3 +761,7 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   or a bare `env` goes to Jev instead of running (seen while benchmarking; routing, not speed).
   Also out of scope: trimming glibc malloc arenas after large output, and a startup splash
   (not needed at ~1 s).
+
+## 2026-10-09 Dependabot skips PySide6 past 6.8.x
+- Decision: `.github/dependabot.yml` ignores `pyside6-essentials` `>=6.9`; other pip and Actions updates stay on.
+- Reason: the 6.8.x cap is for glibc 2.36 (see the PySide6 entry above), and Dependabot opened a PR widening it to `<6.12`. Drop the rule when the target OS moves to Debian 13.

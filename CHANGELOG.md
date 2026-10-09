@@ -111,3 +111,4 @@
 - [2026-10-06] pyproject: on Python 3.11 pin PySide6-Essentials to 6.8.0.x; regression test for the None-refcount leak — 6.8.1+ drop a reference to None per QThreadPool.start(), which aborted CI ("deallocating None")
 - [2026-10-06] CI installs xdg-utils and builds the venv at .venv — install.sh needs xdg-open and run.sh/script tests expect <repo>/.venv; 7 tests failed on the runner without them
 - [2026-10-06] Command history keeps typing order: commands queue on the GUI thread and one flush job at a time writes them in order — two save jobs on the 2-thread pool could reorder the file, so Up-arrow recall after a restart was out of order (seen on CI)
+- [2026-10-09] Dependabot ignores PySide6-Essentials >=6.9 — it opened a PR widening the pin to <6.12, which Debian 12 (glibc 2.36) cannot install
