@@ -42,6 +42,23 @@ def test_ci_matches_the_install_layout():
     assert ".venv/bin/pytest" in runs and ".venv/bin/ruff check" in runs
 
 
+def test_audit_checks_runtime_deps_weekly_and_least_privilege():
+    text = (GH / "workflows/audit.yml").read_text(encoding="utf-8")
+    audit = _load(GH / "workflows/audit.yml")
+    triggers = audit[True]
+    assert {"push", "pull_request", "schedule"} <= set(triggers)
+    assert audit["permissions"] == {"contents": "read"}
+    assert "pull_request_target" not in text and "secrets." not in text
+    steps = audit["jobs"]["pip-audit"]["steps"]
+    runs = " ".join(step.get("run", "") for step in steps)
+    # Runtime deps only, with the stale setuptools from Python 3.11's venv upgraded first
+    assert ".venv/bin/pip install ." in runs and '".[dev]"' not in runs
+    assert "--upgrade pip setuptools" in runs
+    assert "pip-audit" in runs and "--strict" not in runs  # our own package is not on PyPI
+    audit_step = next(s for s in steps if s.get("name") == "pip-audit")
+    assert audit_step["env"]["PIPAPI_PYTHON_LOCATION"].endswith("/.venv/bin/python")
+
+
 def test_dependabot_covers_pip_and_actions_monthly():
     updates = _load(GH / "dependabot.yml")["updates"]
     assert {u["package-ecosystem"] for u in updates} == {"pip", "github-actions"}

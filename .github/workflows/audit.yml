@@ -1,0 +1,44 @@
+name: Audit
+
+# Known-vulnerability check of the runtime dependencies (what install.sh puts in a user's venv).
+# Weekly as well: advisories appear without any change here.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      # Python 3.11's venv seeds an old setuptools with known advisories; it is not a runtime dependency
+      - name: Install runtime dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip setuptools
+          .venv/bin/pip install .
+      # pip-audit in its own venv so its dependencies are not audited as ours
+      - name: Install pip-audit
+        run: |
+          python -m venv "$RUNNER_TEMP/audit"
+          "$RUNNER_TEMP/audit/bin/pip" install "pip-audit>=2.7,<3"
+      # No --strict: somaari-ai itself is not on PyPI and is reported as skipped
+      - name: pip-audit
+        env:
+          PIPAPI_PYTHON_LOCATION: ${{ github.workspace }}/.venv/bin/python
+        run: '"$RUNNER_TEMP/audit/bin/pip-audit" --desc on'

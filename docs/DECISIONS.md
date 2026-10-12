@@ -769,3 +769,7 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 ## 2026-10-12 Log files are 0600, log dir 0700
 - Decision: both rotating logs use `PrivateRotatingFileHandler` (opens with 0600, fchmods existing files); setup chmods the log dir to 0700 and tightens older `*.jsonl*` files.
 - Reason: a security check found logs at 0644 in a 0755 dir while history was already 0600/0700. Redaction is heuristic, so file permissions are the second layer. Fixing on every setup (not just on create) also covers installs from before this change.
+
+## 2026-10-12 pip-audit in CI (separate Audit workflow)
+- Decision: `.github/workflows/audit.yml` installs the runtime deps only (`pip install .`, no `[dev]`) and runs pip-audit from its own venv against them (`PIPAPI_PYTHON_LOCATION`). Push, PR, weekly cron. pip-audit is CI-only, not a project dependency.
+- Reason: dev tools never reach users, so auditing them adds noise. Weekly because advisories appear without code changes; separate from ci.yml so the cron doesn't rerun the GUI tests. pip and setuptools are upgraded first: Python 3.11's venv seeds setuptools 66.x, which has open advisories and isn't a runtime dependency. No `--strict`: somaari-ai isn't on PyPI and would always fail it.
