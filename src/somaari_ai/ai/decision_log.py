@@ -9,11 +9,11 @@ from __future__ import annotations
 import json
 import logging
 from datetime import UTC, datetime
-from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
 from somaari_ai.config import AppConfig, app_paths
+from somaari_ai.logging_setup import PrivateRotatingFileHandler, private_log_dir
 from somaari_ai.redact import redact_text
 
 LOGGER_NAME = "somaari_ai_decisions"  # outside the somaari_ai tree: never mixed into the app log
@@ -41,10 +41,8 @@ def setup_decision_log(cfg: AppConfig, log_dir: Path | None = None) -> Path | No
     if not (cfg.jev.log_decisions and cfg.logging.enabled):
         _log.setLevel(logging.CRITICAL + 1)
         return None
-    log_dir = log_dir or app_paths().log_dir
-    log_dir.mkdir(parents=True, exist_ok=True)
-    path = log_dir / FILENAME
-    handler = RotatingFileHandler(
+    path = private_log_dir(log_dir or app_paths().log_dir, FILENAME)
+    handler = PrivateRotatingFileHandler(
         path,
         maxBytes=cfg.logging.max_bytes,
         backupCount=cfg.logging.backup_count,

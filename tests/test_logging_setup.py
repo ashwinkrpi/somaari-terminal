@@ -1,6 +1,7 @@
 import json
 import logging
 
+from somaari_ai.ai import decision_log
 from somaari_ai.config import AppConfig
 from somaari_ai.logging_setup import LOG_FILENAME, setup_logging
 
@@ -77,3 +78,41 @@ def test_rotation(tmp_path):
     assert path.exists()
     assert (tmp_path / f"{LOG_FILENAME}.1").exists()
     assert not (tmp_path / f"{LOG_FILENAME}.3").exists()
+
+
+def _mode(path) -> int:
+    return path.stat().st_mode & 0o777
+
+
+def test_log_dir_and_files_are_private(tmp_path):
+    log_dir = tmp_path / "logs"
+    path = setup_logging(_cfg(max_bytes=10_000, backup_count=2), log_dir=log_dir)
+    log = logging.getLogger("somaari_ai")
+    for i in range(400):
+        log.info("line %d %s", i, "x" * 80)
+    _flush()
+    assert _mode(log_dir) == 0o700
+    assert _mode(path) == 0o600
+    assert _mode(log_dir / f"{LOG_FILENAME}.1") == 0o600  # files made by rotation too
+
+
+def test_files_from_older_versions_are_tightened(tmp_path):
+    tmp_path.chmod(0o755)
+    old = [tmp_path / LOG_FILENAME, tmp_path / f"{LOG_FILENAME}.1"]
+    for f in old:
+        f.write_text("{}\n")
+        f.chmod(0o644)
+    setup_logging(_cfg(), log_dir=tmp_path)
+    assert _mode(tmp_path) == 0o700
+    assert [_mode(f) for f in old] == [0o600, 0o600]
+
+
+def test_decision_log_is_private(tmp_path):
+    (tmp_path / decision_log.FILENAME).write_text("")
+    (tmp_path / decision_log.FILENAME).chmod(0o644)
+    path = decision_log.setup_decision_log(AppConfig(), tmp_path)
+    decision_log.record("open the report", kind="intent")
+    decision_log.close_decision_log()
+    assert _mode(tmp_path) == 0o700
+    assert _mode(path) == 0o600
+    assert "open the report" in path.read_text()

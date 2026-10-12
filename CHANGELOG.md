@@ -112,3 +112,4 @@
 - [2026-10-06] CI installs xdg-utils and builds the venv at .venv — install.sh needs xdg-open and run.sh/script tests expect <repo>/.venv; 7 tests failed on the runner without them
 - [2026-10-06] Command history keeps typing order: commands queue on the GUI thread and one flush job at a time writes them in order — two save jobs on the 2-thread pool could reorder the file, so Up-arrow recall after a restart was out of order (seen on CI)
 - [2026-10-09] Dependabot ignores PySide6-Essentials >=6.9 — it opened a PR widening the pin to <6.12, which Debian 12 (glibc 2.36) cannot install
+- [2026-10-12] App log and Jev decision log are private (dir 0700, files 0600, incl. rotated and older 0644 files) — they hold the user's redacted text and were readable by other users on the Pi, unlike history/favourites

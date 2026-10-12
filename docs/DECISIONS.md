@@ -765,3 +765,7 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 ## 2026-10-09 Dependabot skips PySide6 past 6.8.x
 - Decision: `.github/dependabot.yml` ignores `pyside6-essentials` `>=6.9`; other pip and Actions updates stay on.
 - Reason: the 6.8.x cap is for glibc 2.36 (see the PySide6 entry above), and Dependabot opened a PR widening it to `<6.12`. Drop the rule when the target OS moves to Debian 13.
+
+## 2026-10-12 Log files are 0600, log dir 0700
+- Decision: both rotating logs use `PrivateRotatingFileHandler` (opens with 0600, fchmods existing files); setup chmods the log dir to 0700 and tightens older `*.jsonl*` files.
+- Reason: a security check found logs at 0644 in a 0755 dir while history was already 0600/0700. Redaction is heuristic, so file permissions are the second layer. Fixing on every setup (not just on create) also covers installs from before this change.
