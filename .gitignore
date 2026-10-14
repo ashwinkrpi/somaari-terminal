@@ -55,3 +55,6 @@ coverage/
 CLAUDE.md
 docs/BUILD-PLAN.md
 .claude/settings.json
+
+# Raw demo recordings (somaari-site/scripts/demo)
+docs/demo/

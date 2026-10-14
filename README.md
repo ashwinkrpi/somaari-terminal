@@ -23,14 +23,13 @@ without passing a local safety policy.
 [How it works](#-how-it-works) ·
 [Privacy](#-privacy) ·
 [Security](#-security-model) ·
-[Config](#%EF%B8%8F-configuration) ·
-[Troubleshooting](#-troubleshooting) ·
+[Guide](docs/GUIDE.md) ·
 [Safety](docs/SAFETY.md) ·
 [Website](https://ashwinkrpi.github.io/somaari-ai/)
 
 </div>
 
-<!-- TODO: screenshot -->
+<img src="docs/images/overview.png" alt="somaari-ai: command output, History side panel and status bar" width="100%">
 
 > [!WARNING]
 > AI-suggested commands come with no warranty. Review every command before you run it.
@@ -64,8 +63,8 @@ without passing a local safety policy.
 
 ## 🚀 Install
 
-**Requirements:** Raspberry Pi OS / Debian (X11 session), Python ≥ 3.11 with `venv`
-(`sudo apt install python3-venv` if missing), and `xdg-open` (`xdg-utils`).
+You need a Raspberry Pi 5 (or any Debian-based Linux) with an X11 desktop, Python ≥ 3.11 with
+`venv`, and `xdg-open`:
 
 ```sh
 git clone https://github.com/ashwinkrpi/somaari-ai.git
@@ -74,43 +73,14 @@ cd somaari-ai
 ./run.sh                # or: XFCE menu → System → somaari-ai
 ```
 
-From SSH: `DISPLAY=:0 ./run.sh`
-
-<details>
-<summary><b>What <code>install.sh</code> does</b> (safe to re-run, never uses sudo)</summary>
-
-<br>
-
-- Creates `.venv/` in the checkout and installs the app there in editable mode. Config defaults,
-  prompts and the icon are read from the checkout, so keep the folder where it is.
-- Creates `~/.config/somaari-ai/` and `~/.local/share/somaari-ai/` (logs, history).
-- Writes `~/.config/somaari-ai/config.yaml` with every option commented out, only if the file
-  doesn't exist yet.
-- Creates `.env` from `.env.example` with mode 600, only if it doesn't exist yet.
-- Reports missing optional tools (xfce4-terminal, thunar, browsers, code, ollama) and which API
-  keys are empty. It shows key names only.
-- Writes the menu entry `~/.local/share/applications/somaari-ai.desktop` (System / Utility),
-  pointing at this checkout's `run.sh`.
-
-Nothing is installed system-wide.
-
-</details>
-
-### 🔑 API keys (all optional)
-
-Put keys in `.env` in the checkout, or in `~/.config/somaari-ai/.env`:
-
-| Key | Enables |
-|---|---|
-| `TYPESAFE_API_KEY` | AI routing of plain English (Jev) |
-| `OPENROUTER_API_KEY` | AI commands and answers via OpenRouter's free models (tried first) |
-| `ANTHROPIC_API_KEY` | Claude as the fallback generator |
-
-### Uninstall
-
-`./uninstall.sh` removes the menu entry and asks before deleting config and data (use `--yes` or
-`--keep-data` to skip the questions). It leaves the checkout alone; delete that folder to remove
-the rest.
+The [guide](docs/GUIDE.md) covers the rest:
+- [Requirements](docs/GUIDE.md#requirements) and
+  [what install.sh does](docs/GUIDE.md#what-installsh-does) (safe to re-run, never uses sudo)
+- [API keys](docs/GUIDE.md#api-keys): `TYPESAFE_API_KEY`, `OPENROUTER_API_KEY`,
+  `ANTHROPIC_API_KEY`, all optional
+- [Config file](docs/GUIDE.md#config-file), [config sections](docs/GUIDE.md#config-sections) and
+  the [Settings window](docs/GUIDE.md#settings-window)
+- [Updating](docs/GUIDE.md#updating) and [uninstalling](docs/GUIDE.md#uninstall)
 
 ## 🧑‍💻 Usage
 
@@ -125,31 +95,10 @@ the rest.
 | `open the pdf I downloaded yesterday` | AI picks from your real files |
 | `what does that error mean?` | Streams an AI answer (never runs anything) |
 
-- AI decisions show as a grey `[AI] intent: … · 93%` block (one line with
-  `ui.show_decisions: false`).
-- When the app isn't sure, it lists options (web search, open file…, launch app, ask AI, run as
-  shell command…). Click one, or press its number on an empty line.
-- **Launching apps:** start GUI apps with `open`, `launch` or `start` (e.g. `launch chromium`) and
-  the command box is free again straight away. Typed as a plain shell command (`chromium`,
-  `python3 myapp.py`), the app runs in the built-in terminal, which stays busy until you close it.
-  For a script with no menu entry, use `setsid python3 myapp.py`.
-- **Alt+E** puts the last AI proposal into the input so you can edit it.
-- **Tab** completes commands and file names.
-- The **side panel** (right; **Ctrl+B** or **Panel** toggles it) has two tabs. *History* lists
-  recent commands (`history.panel_commands`, default 50). *Favourites* holds the ones you keep.
-  Click a command to put it in the input; double-click or Enter runs it, through the same safety
-  checks as a typed command. Mark favourites with ★ or right-click, and add, edit, delete or
-  reorder them in the Favourites tab.
-- **Keyboard only:** everything works without a mouse. The main keys are **Alt+R** run ·
-  **Alt+S** stop · **Ctrl+,** settings · **Ctrl+B** panel · **Ctrl+2**/**Ctrl+3** History/Favourites
-  · **Ctrl+1** or **Esc** back to the command box · **F6** switch. Every shortcut is listed in
-  [docs/KEYBOARD-SHORTCUTS.md](docs/KEYBOARD-SHORTCUTS.md) (`help` shows a short version).
-- **Settings** (bottom right) edits display, AI, privacy and app options.
-- The status bar shows Jev, the generator that answered last, Ollama (checked only when enabled)
-  and the current folder. It never pings cloud services.
-- Run options: `./run.sh --check` prints resolved paths and validates your config.
-  `./run.sh --profile` prints startup and per-command timings
-  (see [docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
+Everything else, from launching apps and `sudo` to History, Favourites and the Settings window:
+[Using the app](docs/GUIDE.md#-using-the-app). Every key:
+[docs/KEYBOARD-SHORTCUTS.md](docs/KEYBOARD-SHORTCUTS.md). Something not working:
+[Troubleshooting](docs/GUIDE.md#-troubleshooting).
 
 ## 🧠 How it works
 
@@ -173,7 +122,7 @@ flowchart LR
 
 Full walkthroughs: [docs/WORKFLOW.md](docs/WORKFLOW.md) (component flows) ·
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (design and rules) ·
-[docs/KEYBOARD-SHORTCUTS.md](docs/KEYBOARD-SHORTCUTS.md) (every key) ·
+[docs/GUIDE.md](docs/GUIDE.md) (using the app) ·
 [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## 🔒 Privacy
@@ -241,7 +190,7 @@ and gets one of three verdicts:
 | Verdict | Result |
 |---|---|
 | ✅ **allow** | Runs |
-| ⚠️ **confirm** | A dialog. Cancel is the default and Enter never approves; Alt+R runs once, Alt+C/Esc cancels |
+| ⚠️ **confirm** | A dialog asks first; Cancel is the default and Enter never approves ([keys](docs/GUIDE.md#confirm-and-block)) |
 | ⛔ **block** | Never runs, not even with confirmation |
 
 <details>
@@ -264,98 +213,6 @@ and gets one of three verdicts:
   `sudo nano`, …) and root shells (`sudo -i`, `su`) open in `xfce4-terminal` instead.
 - API keys are never passed to commands you run, and logs and history are redacted.
 
-</details>
-
-## ⚙️ Configuration
-
-The defaults are in [`config/default.yaml`](config/default.yaml), which is commented and lists
-every option. Put your overrides in `~/.config/somaari-ai/config.yaml`:
-
-- Nested sections merge, lists replace, and unknown keys are rejected.
-- **Settings** in the app edits the common options. Saving rewrites the file without comments.
-- `./run.sh --check` validates your config.
-
-<details>
-<summary><b>Config sections</b></summary>
-
-<br>
-
-| Section | What it controls |
-|---|---|
-| `router` | AI routing on/off, Jev time budget, act/ask confidence thresholds |
-| `terminal` | shell, handoff terminal and programs, scrollback, stop timing |
-| `browser`, `search` | browser command, search engine and prefixes (`? …`, `search …`) |
-| `applications` | names you can `open`/`launch` → commands |
-| `candidates` | folders scanned for `open …`, limits, bookmarks |
-| `security` | extra blocks, protected paths, confirm list, AI read-only list and deny list |
-| `jev` | model, per-attempt timeout, retries, decision log |
-| `generator` | provider order, models, timeouts, token limits |
-| `ollama` | local generator (off by default), host, model |
-| `privacy` | `allow_cloud`, `share_paths`, `share_filenames`, `output_chars` |
-| `history` | saving turns/commands, how much context AI sees |
-| `logging`, `ui` | log level/rotation; font, theme, decision display, timestamps |
-
-</details>
-
-## 🩺 Troubleshooting
-
-<details>
-<summary><b>"no display found" when launched from SSH</b></summary>
-
-Run `DISPLAY=:0 ./run.sh`. The Pi's desktop session must be logged in.
-</details>
-
-<details>
-<summary><b>An app I started keeps the command "running"</b></summary>
-
-Some apps (`chromium`, Python GUI scripts) stay in the foreground when typed as shell commands, so
-Stop stays enabled until you close them. Others (`code`) hand off to a background process and
-return at once. Use `launch chromium` (or `open …` / `start …`) to start it detached, or
-`setsid <command>` for scripts. Avoid `chromium &`: the app is closed when the command finishes.
-</details>
-
-<details>
-<summary><b>Not in the menu</b></summary>
-
-Re-run `./install.sh`. XFCE picks up `~/.local/share/applications/somaari-ai.desktop` within a
-few seconds (or log out and back in). If you moved the checkout, re-run `./install.sh` from the
-new location.
-</details>
-
-<details>
-<summary><b>"AI routing unavailable — type a command, path or URL." / status "Jev offline"</b></summary>
-
-This means one of: no `TYPESAFE_API_KEY`, no network, `privacy.allow_cloud: false`, or
-`router.ai_routing: false`. Commands, paths, URLs and `search …` still work.
-</details>
-
-<details>
-<summary><b>"No AI generator available."</b></summary>
-
-This means there's no `OPENROUTER_API_KEY` or `ANTHROPIC_API_KEY`, or cloud AI is off and Ollama
-is disabled or not running. Pick web search from the chooser, or type the command yourself.
-</details>
-
-<details>
-<summary><b>Free-tier rate limits / slow answers</b></summary>
-
-OpenRouter's free models are rate-limited and sometimes slow (45 s timeout). Any OpenRouter error
-(rate limit, timeout, bad output) falls back to Claude if `ANTHROPIC_API_KEY` is set. The
-`[AI via …]` line and the status bar show which one answered.
-</details>
-
-<details>
-<summary><b>Ollama</b></summary>
-
-Ollama is off by default (`ollama.enabled: false`). When it's enabled, the app only detects it; it
-never starts the server or pulls models. Run `ollama serve` and `ollama pull <model>` yourself,
-and add `ollama` to `generator.providers`. Otherwise the status bar shows "not running".
-</details>
-
-<details>
-<summary><b>Config errors</b></summary>
-
-`./run.sh --check` names the bad key.
 </details>
 
 ## 🛠️ Development

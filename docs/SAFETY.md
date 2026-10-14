@@ -14,14 +14,9 @@ what the app does about it, and what leaves your machine. The rules themselves l
 
 ## What the policy does
 Every command, typed or AI-generated, goes through `security.validate()` and gets
-**allow**, **confirm** or **block**.
-- **Block:** hard-coded dangerous patterns (recursive `rm`/`chmod`/`chown` on system or home
-  paths, `mkfs`, raw disk or `/boot` writes, fork bombs, `curl … | sh`), plus AI commands that
-  can't be parsed or whose command name is computed at run time. Config can only add blocks.
-- **Confirm:** `sudo`/`su` and the `security.user_confirm` list for typed commands; for AI
-  commands, anything not entirely on the `security.ai_readonly` list.
-- No AI field can lower a verdict. Jev only picks from options the app supplies; it never writes
-  commands or paths.
+**allow**, **confirm** or **block**. Config can only add blocks, and no AI field can lower a
+verdict. Jev only picks from options the app supplies; it never writes commands or paths.
+Which commands get which verdict: [README → Security model](../README.md#%EF%B8%8F-security-model).
 
 ## Data leaving the device
 - **TypeSafe (Jev):** input the app can't place locally, plus small context (OS, folder name,
@@ -33,4 +28,5 @@ Every command, typed or AI-generated, goes through `security.validate()` and get
 
 ## Keys
 API keys go only in `.env` (see `.env.example`). They are never passed to commands you run,
-never logged, and masked in history. No warranty: review AI-suggested commands before running.
+never logged, and masked in history. Where to put them:
+[GUIDE → API keys](GUIDE.md#api-keys). No warranty: review AI-suggested commands before running.

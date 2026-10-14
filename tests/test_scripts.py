@@ -188,3 +188,21 @@ def test_run_sh_without_venv(fake_repo, home):
     result = run_script(fake_repo, home, "run.sh", "--version")
     assert result.returncode == 1
     assert "install.sh" in result.stderr
+
+
+def test_screenshots_script_renders_every_image(tmp_path):
+    """Offscreen, with its own throwaway HOME and fake AI: no real keys reach it."""
+    env = {k: v for k, v in os.environ.items() if k not in PRIVATE_ENV_KEYS}
+    out = tmp_path / "shots"
+    result = subprocess.run(  # noqa: S603 - fixed script path from this repo
+        [str(REPO / ".venv/bin/python"), str(REPO / "scripts/screenshots.py"), "--out", str(out)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    names = {p.name for p in out.glob("*.png")}
+    guide = (REPO / "docs/GUIDE.md").read_text(encoding="utf-8")
+    assert names and all(f"images/{n}" in guide for n in names)
+    assert all(p.stat().st_size > 5000 for p in out.glob("*.png"))  # not blank

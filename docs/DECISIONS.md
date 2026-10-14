@@ -773,3 +773,7 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 ## 2026-10-12 pip-audit in CI (separate Audit workflow)
 - Decision: `.github/workflows/audit.yml` installs the runtime deps only (`pip install .`, no `[dev]`) and runs pip-audit from its own venv against them (`PIPAPI_PYTHON_LOCATION`). Push, PR, weekly cron. pip-audit is CI-only, not a project dependency.
 - Reason: dev tools never reach users, so auditing them adds noise. Weekly because advisories appear without code changes; separate from ci.yml so the cron doesn't rerun the GUI tests. pip and setuptools are upgraded first: Python 3.11's venv seeds setuptools 66.x, which has open advisories and isn't a runtime dependency. No `--strict`: somaari-ai isn't on PyPI and would always fail it.
+
+## 2026-10-14 Guide screenshots rendered offscreen by a script
+- Decision: `scripts/screenshots.py` builds the real `MainWindow` with `QT_QPA_PLATFORM=offscreen`, a throwaway HOME of sample files, user/host shown as `pi@raspberrypi`, and the test fakes for Jev and the generator (fake keys, no network); launches are recorded, not run. Dialogs are composited onto the dimmed window. Output: `docs/images/*.png`.
+- Reason: screenshots from the live desktop would show this Pi's user, host, files and real AI calls, and drift as the UI changes. A script re-renders them all in seconds, needs no display, and a test keeps it working. Trade-off: no window frame, and fonts are whatever fontconfig gives the offscreen platform.

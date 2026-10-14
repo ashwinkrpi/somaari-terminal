@@ -114,3 +114,5 @@
 - [2026-10-09] Dependabot ignores PySide6-Essentials >=6.9 — it opened a PR widening the pin to <6.12, which Debian 12 (glibc 2.36) cannot install
 - [2026-10-12] App log and Jev decision log are private (dir 0700, files 0600, incl. rotated and older 0644 files) — they hold the user's redacted text and were readable by other users on the Pi, unlike history/favourites
 - [2026-10-12] CI: Audit workflow runs pip-audit on the runtime dependencies on push, PR and weekly — catch known-vulnerable dependency versions, including advisories published after a release
+- [2026-10-14] docs/GUIDE.md: user guide (install, keys, config, Settings window, using the app, troubleshooting) modelled on somaari-trip; README, SAFETY.md and KEYBOARD-SHORTCUTS.md now link to it instead of repeating it — one place for user docs, no drift
+- [2026-10-14] Guide screenshots: scripts/screenshots.py renders 8 PNGs to docs/images offscreen from sample files and canned AI answers; shown in GUIDE.md and README — the guide had no pictures, and real-desktop shots would leak user/host/files
