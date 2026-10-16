@@ -34,8 +34,8 @@
   pre { background: var(--code-bg); padding: 12px 14px; border-radius: 6px; overflow-x: auto; }
   pre code { background: none; padding: 0; }
   .shot {
-    margin: 28px 0; padding: 48px 16px; text-align: center; color: var(--muted);
-    border: 2px dashed var(--border); border-radius: 8px; background: var(--card);
+    display: block; margin: 28px 0; width: 100%; height: auto;
+    border: 1px solid var(--border); border-radius: 8px;
   }
   .warn {
     border-left: 4px solid var(--accent); background: var(--card);
@@ -61,8 +61,8 @@
   locally. Only ambiguous input goes to AI, and nothing AI suggests runs without passing a local
   safety policy. The app works fully offline and without any API keys.</p>
 
-  <!-- TODO: screenshot -->
-  <div class="shot">Screenshot coming soon</div>
+  <img class="shot" src="overview.png" width="1000" height="480"
+       alt="somaari-ai: command output, History side panel and status bar">
 
   <h2 id="requirements">Requirements</h2>
   <ul>

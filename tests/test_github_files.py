@@ -100,3 +100,12 @@ def test_site_page_is_self_contained():
         assert needle in html
     assert "<script" not in html  # static page, no build step or third-party JS
     assert (ROOT / "site/icon.svg").is_file()
+
+
+def test_site_screenshot_is_shipped_with_the_page():
+    # Pages uploads only site/, so the image must live there (not docs/images/).
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    assert "TODO: screenshot" not in html
+    assert 'src="overview.png"' in html
+    png = (ROOT / "site/overview.png").read_bytes()
+    assert png.startswith(b"\x89PNG")
