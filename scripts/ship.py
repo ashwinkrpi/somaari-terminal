@@ -8,8 +8,9 @@
     scripts/ship.py major --no-push  # bump and commit only
     scripts/ship.py --dry-run        # show what would happen
 
-The version lives in pyproject.toml ([project] version) and src/<package>/__init__.py
-(__version__); both are updated together, and so is a shields.io version badge in README.md
+The version lives in src/<package>/__init__.py (__version__), and also in pyproject.toml
+([project] version) unless pyproject declares it dynamic (`dynamic = ["version"]`, read from
+__version__); every copy is updated together, and so is a shields.io version badge in README.md
 (`img.shields.io/badge/version-X.Y.Z-…`) if there is one. No tag is created: tags (vX.Y.Z)
 start a release build, so tag by hand when you want a release. Commit your work first; the bump
 commit only contains the version files (and README.md for the badge). If a push fails, running
@@ -57,19 +58,28 @@ def bumped(version: str, part: str) -> str:
     return part
 
 
-def version_files(root: Path) -> tuple[Path, Path]:
-    pyproject = root / "pyproject.toml"
-    name = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["name"]
-    init = root / "src" / name.replace("-", "_") / "__init__.py"
-    return pyproject, init
+def _project(root: Path) -> dict:
+    return tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+
+
+def _dynamic(root: Path) -> bool:
+    """pyproject reads the version from __version__, so __init__.py is the only copy."""
+    return "version" in _project(root).get("dynamic", [])
+
+
+def version_files(root: Path) -> list[Path]:
+    init = root / "src" / _project(root)["name"].replace("-", "_") / "__init__.py"
+    return [init] if _dynamic(root) else [root / "pyproject.toml", init]
 
 
 def read_version(root: Path) -> str:
-    pyproject, init = version_files(root)
-    project = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
+    init = version_files(root)[-1]
     m = re.search(r'^__version__ = "([^"]+)"$', init.read_text(encoding="utf-8"), re.M)
     if not m:
         raise ShipError(f"no __version__ in {init.relative_to(root)}")
+    if _dynamic(root):
+        return m.group(1)
+    project = _project(root)["version"]
     if m.group(1) != project:
         raise ShipError(
             f"pyproject.toml says {project}, {init.relative_to(root)} says {m.group(1)}"
@@ -86,8 +96,9 @@ def _replace_once(path: Path, pattern: str, new: str) -> None:
 
 
 def write_version(root: Path, old: str, new: str) -> None:
-    pyproject, init = version_files(root)
-    _replace_once(pyproject, rf'^version = "{re.escape(old)}"$', f'version = "{new}"')
+    *pyproject, init = version_files(root)
+    for path in pyproject:
+        _replace_once(path, rf'^version = "{re.escape(old)}"$', f'version = "{new}"')
     _replace_once(init, rf'^__version__ = "{re.escape(old)}"$', f'__version__ = "{new}"')
 
 

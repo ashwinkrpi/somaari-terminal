@@ -962,6 +962,8 @@ class MainWindow(QMainWindow):
             self.output.clear()
         elif result.action is Action.EXIT:
             self.close()
+        elif result.action is Action.COPY:
+            QGuiApplication.clipboard().setText(result.clipboard)
 
     def hand_off(self, command: str, reason: str) -> None:
         term = self._config.terminal

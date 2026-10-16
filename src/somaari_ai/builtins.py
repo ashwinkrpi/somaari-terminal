@@ -16,7 +16,7 @@ from pathlib import Path
 
 from somaari_ai.session import Session
 
-BUILTINS = ("cd", "pwd", "export", "unset", "clear", "history", "exit", "help")
+BUILTINS = ("cd", "pwd", "export", "unset", "clear", "history", "exit", "help", "about")
 
 _NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _OPERATOR_CHARS = frozenset("|&;<>()")
@@ -32,6 +32,7 @@ somaari-ai builtins:
   clear             clear the output (also Ctrl+L)
   exit              close somaari-ai (also Ctrl+D on an empty line)
   help              this text
+  about [copy]      version, developer and debug info (copy = to the clipboard)
 Also understood:
   https://github.com, docs.python.org/3   open in the browser (also `open github.com`)
   ~/Downloads, report.pdf                 open with the default app (also `open downloads`)
@@ -61,6 +62,7 @@ class Action(StrEnum):
     NONE = "none"
     CLEAR = "clear"
     EXIT = "exit"
+    COPY = "copy"  # put BuiltinResult.clipboard on the clipboard
 
 
 @dataclass
@@ -68,6 +70,7 @@ class BuiltinResult:
     lines: list[tuple[str, LineKind]] = field(default_factory=list)
     action: Action = Action.NONE
     cwd_changed: bool = False
+    clipboard: str = ""
 
     def out(self, text: str) -> BuiltinResult:
         self.lines.append((text, LineKind.STDOUT))
@@ -306,6 +309,21 @@ def _help(args: list[str], session: Session, _history: Sequence[str]) -> Builtin
     return res
 
 
+def _about(args: list[str], session: Session, _history: Sequence[str]) -> BuiltinResult:
+    from somaari_ai import about  # lazy: only when asked
+
+    res = BuiltinResult()
+    if args == ["copy"]:
+        res.clipboard = about.debug_text()
+        res.action = Action.COPY
+        res.lines.append(("Debug info copied to the clipboard.", LineKind.SYSTEM))
+        return res
+    if args:
+        return res.err("about: usage: about [copy]")
+    res.lines.extend((line, LineKind.SYSTEM) for line in about.about_lines())
+    return res
+
+
 _HANDLERS = {
     "cd": _cd,
     "pwd": _pwd,
@@ -315,4 +333,5 @@ _HANDLERS = {
     "history": _history,
     "exit": _exit,
     "help": _help,
+    "about": _about,
 }

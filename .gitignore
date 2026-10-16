@@ -58,3 +58,6 @@ docs/BUILD-PLAN.md
 
 # Raw demo recordings (somaari-site/scripts/demo)
 docs/demo/
+
+# About build stamp (install.sh -> scripts/stamp_build.py)
+src/somaari_ai/_build_info.json

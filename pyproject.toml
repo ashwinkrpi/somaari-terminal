@@ -5,7 +5,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "somaari-ai"
-version = "1.0.13"
+# Single version source: src/somaari_ai/__init__.py (__version__); scripts/ship.py bumps it
+dynamic = ["version"]
 description = "Smart terminal for Raspberry Pi 5: shell, openers and AI-assisted commands"
 readme = "README.md"
 license = "MIT"
@@ -29,6 +30,8 @@ dependencies = [
     "anthropic>=1.8,<2",
     # HTTP client for OpenRouter/Ollama; already pulled in by typesafe-sdk and anthropic
     "httpx2>=2.13,<3",
+    # Shared About section data/collector; unversioned, tracks main — see docs/DECISIONS.md
+    "somaari-common @ git+https://github.com/ashwinkrpi/somaari-common#subdirectory=python",
 ]
 
 [project.optional-dependencies]
@@ -40,6 +43,9 @@ dev = [
 
 [project.scripts]
 somaari-ai = "somaari_ai.__main__:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "somaari_ai.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

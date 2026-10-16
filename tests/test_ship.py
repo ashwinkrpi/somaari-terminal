@@ -213,5 +213,22 @@ def test_dry_run_changes_nothing(repo):
     assert git(repo, "rev-list", "--count", "origin/main..HEAD") == "1"
 
 
-def test_this_repo_versions_agree():
-    assert ship.read_version(ROOT)  # pyproject.toml and __init__.py match
+def test_dynamic_version_bumps_only_init(repo):
+    # pyproject reads the version from __version__: __init__.py is the single source.
+    (repo / "pyproject.toml").write_text(
+        '[project]\nname = "demo-app"\ndynamic = ["version"]\n\n'
+        '[tool.setuptools.dynamic]\nversion = { attr = "demo_app.__version__" }\n'
+    )
+    git(repo, "commit", "-qam", "dynamic version")
+    res = run_ship(repo)
+    assert res.returncode == 0, res.stderr
+    init = (repo / "src" / "demo_app" / "__init__.py").read_text()
+    assert '__version__ = "0.1.1"' in init
+    assert "0.1.1" not in (repo / "pyproject.toml").read_text()
+    files = git(repo, "show", "--name-only", "--format=", "HEAD").splitlines()
+    assert files == ["src/demo_app/__init__.py"]
+
+
+def test_this_repo_has_a_single_version_source():
+    assert ship.read_version(ROOT)
+    assert ship.version_files(ROOT) == [ROOT / "src" / "somaari_ai" / "__init__.py"]

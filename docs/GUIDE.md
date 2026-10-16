@@ -252,6 +252,7 @@ These run inside the app because they change its state. Type `help` for the full
 | `clear` | Clear the output (also **Ctrl+L**) |
 | `exit` | Close the app (also **Ctrl+D** on an empty line) |
 | `help` | Short help with the main keys |
+| `about [copy]` | Version, developer and debug info; `about copy` puts the debug info on the clipboard for bug reports |
 
 Lines with pipes, `&&` or redirection (`cd x && ls`) go to bash instead.
 
@@ -283,6 +284,7 @@ folder. It never pings cloud services.
 | Command | Does |
 |---|---|
 | `./run.sh --check` | Prints resolved paths and validates your config |
+| `./run.sh --about` | Prints version, developer and debug info (`--about --copy` copies the debug info with wl-copy/xclip, or prints it if neither works) |
 | `./run.sh --profile` | Prints startup and per-command timings (see [PERFORMANCE.md](PERFORMANCE.md)) |
 
 ---

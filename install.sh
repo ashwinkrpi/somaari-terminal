@@ -82,6 +82,13 @@ else
     (cd "$REPO_DIR" && "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check -e "$target")
 fi
 
+# --- Build info (About: commit and date) -------------------------------------------------
+if [[ -f "$REPO_DIR/scripts/stamp_build.py" && -d "$REPO_DIR/src/somaari_ai" ]]; then
+    step "Stamping build info"
+    "$VENV/bin/python" "$REPO_DIR/scripts/stamp_build.py" "$REPO_DIR" ||
+        note "Could not stamp build info (About shows build dev)"
+fi
+
 # --- Config and data dirs ----------------------------------------------------------------
 step "Creating $CONFIG_DIR and $DATA_DIR"
 mkdir -p "$CONFIG_DIR" "$DATA_DIR/logs" "$DATA_DIR/history"

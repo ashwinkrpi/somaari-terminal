@@ -116,3 +116,6 @@
 - [2026-10-12] CI: Audit workflow runs pip-audit on the runtime dependencies on push, PR and weekly — catch known-vulnerable dependency versions, including advisories published after a release
 - [2026-10-14] docs/GUIDE.md: user guide (install, keys, config, Settings window, using the app, troubleshooting) modelled on somaari-trip; README, SAFETY.md and KEYBOARD-SHORTCUTS.md now link to it instead of repeating it — one place for user docs, no drift
 - [2026-10-14] Guide screenshots: scripts/screenshots.py renders 8 PNGs to docs/images offscreen from sample files and canned AI answers; shown in GUIDE.md and README — the guide had no pictures, and real-desktop shots would leak user/host/files
+- [2026-10-16] Standard About section: `--about [--copy]` and in-app `about [copy]` via somaari-common — one shared developer/debug-info block for bug reports, no secrets
+- [2026-10-16] Version has one source (`__version__`; pyproject reads it dynamically, ship.py bumps only it) — About must read a single version source
+- [2026-10-16] install.sh stamps build commit/date (scripts/stamp_build.py → git-ignored _build_info.json) — About shows which build is installed; `dev` from source

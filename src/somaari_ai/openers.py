@@ -60,6 +60,45 @@ def spawn_detached(argv: Sequence[str], cwd: Path, env: Mapping[str, str]) -> No
     log.info("launched %s", argv[0])
 
 
+# --- Clipboard (CLI only; the GUI uses QClipboard) --------------------------------------------
+
+# (program args, display variable it needs or None). First one installed and usable wins.
+_CLIPBOARD_TOOLS: tuple[tuple[tuple[str, ...], str | None], ...] = (
+    (("wl-copy",), "WAYLAND_DISPLAY"),
+    (("xclip", "-selection", "clipboard"), "DISPLAY"),
+    (("pbcopy",), None),
+    (("clip.exe",), None),
+)
+
+
+def copy_to_clipboard(
+    text: str, env: Mapping[str, str] | None = None, which: Which | None = None
+) -> str | None:
+    """Copy text with the first available clipboard tool; its name, or None if none worked."""
+    env = os.environ if env is None else env
+    for argv, display in _CLIPBOARD_TOOLS:
+        if display and not env.get(display):
+            continue
+        program = _find(which, argv[0])
+        if not program:
+            continue
+        try:
+            # argv list, no shell; xclip/wl-copy fork to keep the selection, so no output pipes.
+            subprocess.run(  # noqa: S603
+                [program, *argv[1:]],
+                input=text.encode(),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=dict(env),
+                timeout=5,
+                check=True,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        return argv[0]
+    return None
+
+
 # --- URLs and search ---------------------------------------------------------------------------
 
 

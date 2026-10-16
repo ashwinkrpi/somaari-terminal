@@ -300,6 +300,17 @@ def test_clear_and_exit_builtins(qtbot, window):
     assert not window.isVisible()
 
 
+def test_about_builtin_shows_block_and_copies_debug_info(qtbot, window):
+    type_command(qtbot, window, "about")
+    assert "Debug info" in window.output.toPlainText()
+    clipboard = QGuiApplication.clipboard()
+    clipboard.setText("")
+    type_command(qtbot, window, "about copy")
+    assert clipboard.text().startswith("[somaari debug info]\napp_name: somaari-ai\n")
+    assert "Debug info copied to the clipboard." in window.output.toPlainText()
+    clipboard.setText("")
+
+
 def test_second_line_while_running_is_input_not_a_command(qtbot, window):
     # Was "refused with busy:" until 2026-10-04; now, like a terminal, a line typed while a
     # command runs is its input (sudo's password, apt's [Y/n]) and is never routed or run.
