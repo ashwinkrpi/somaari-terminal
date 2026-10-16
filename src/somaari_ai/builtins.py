@@ -23,6 +23,7 @@ _OPERATOR_CHARS = frozenset("|&;<>()")
 _GLOB_CHARS = frozenset("*?[")
 
 HELP_TEXT = """\
+Version, developer and debug info: `about` (or the About button, Alt+A).
 somaari-ai builtins:
   cd [dir|-|~]      change directory (no argument = home, - = previous)
   pwd               print the current directory
@@ -31,7 +32,7 @@ somaari-ai builtins:
   history [N]       show command history (last N entries)
   clear             clear the output (also Ctrl+L)
   exit              close somaari-ai (also Ctrl+D on an empty line)
-  help              this text
+  help              this text (also F1)
   about [copy]      version, developer and debug info (copy = to the clipboard)
 Also understood:
   https://github.com, docs.python.org/3   open in the browser (also `open github.com`)

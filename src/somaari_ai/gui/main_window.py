@@ -209,6 +209,10 @@ class MainWindow(QMainWindow):
         self.stop_button.setToolTip("Stop the running command (Ctrl+C or Alt+S)")
         self.settings_button = QPushButton("Se&ttings")
         self.settings_button.setToolTip("Settings (Ctrl+, or Alt+T)")
+        self.about_button = QPushButton("&About")
+        self.about_button.setToolTip(
+            "Version, developer and debug info (Alt+A) · `about copy` copies the debug info"
+        )
         self.panel_button = QPushButton("&Panel ◨")
         self.panel_button.setCheckable(True)
         self.panel_button.setToolTip(
@@ -246,6 +250,7 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.cwd_label, 1)
         bar.addPermanentWidget(self.panel_button)
         bar.addPermanentWidget(self.settings_button)
+        bar.addPermanentWidget(self.about_button)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.panel)
         # Only takes effect once the window is laid out; before show() it is ignored.
         QTimer.singleShot(
@@ -257,6 +262,7 @@ class MainWindow(QMainWindow):
         for keys, slot in (
             ("Ctrl+B", self.toggle_panel),
             ("Ctrl+,", self.open_settings),
+            ("F1", lambda: self.run_from_panel("help")),
             ("Ctrl+1", self.focus_input),
             ("Ctrl+2", lambda: self.focus_panel(0)),
             ("Ctrl+3", lambda: self.focus_panel(1)),
@@ -293,13 +299,15 @@ class MainWindow(QMainWindow):
         self.stop_button.clicked.connect(lambda: self.stop_requested.emit())
         self.stop_requested.connect(self._on_stop)
         self.settings_button.clicked.connect(self.open_settings)
+        self.about_button.clicked.connect(lambda: self.run_from_panel("about"))
 
         self.set_cwd(self.session.cwd)
         self.set_run_state(RunState.IDLE)
         self.set_ai_status(self._initial_ai_status())
         self._init_generator_status()
         self.output.append_line(
-            f"somaari-ai {__version__} — type a shell command, or `help`.", OutputKind.SYSTEM
+            f"somaari-ai {__version__} — type a shell command, `help` (F1) or `about`.",
+            OutputKind.SYSTEM,
         )
         self.input.setFocus()
 
@@ -1260,7 +1268,7 @@ class MainWindow(QMainWindow):
         self.input.setFocus()
 
     def run_from_panel(self, command: str) -> None:
-        """A panel row double-clicked: submitted exactly like typed input (router → security).
+        """A panel row double-clicked (or About / F1): submitted exactly like typed input.
 
         Busy: the command is only inserted (never while a command takes input).
         """

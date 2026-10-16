@@ -21,6 +21,8 @@ the main window. They don't work while a dialog is open.
 | **Alt+R** | Run what is in the command box (the **R**un button) |
 | **Alt+S** | Stop the running command (the **S**top button) |
 | **Ctrl+,** or **Alt+T** | Open Se**t**tings |
+| **Alt+A** | Show **A**bout: version, developer and debug info (the About button) |
+| **F1** | Show `help` |
 | **Ctrl+B** or **Alt+P** | Show or hide the side **P**anel (remembered after a restart) |
 | **Ctrl+1** | Go to the command box |
 | **Ctrl+2** | Go to the History list (opens the panel if it is hidden) |

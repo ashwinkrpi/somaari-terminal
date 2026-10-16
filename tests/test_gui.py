@@ -311,6 +311,23 @@ def test_about_builtin_shows_block_and_copies_debug_info(qtbot, window):
     clipboard.setText("")
 
 
+def test_startup_line_mentions_help_and_about(window):
+    first = window.output.document().firstBlock().text()
+    assert "`help` (F1)" in first and "`about`" in first
+
+
+def test_about_button_and_f1_run_like_typed_commands(qtbot, window):
+    assert window.about_button.text() == "&About"  # Alt+A
+    assert "about copy" in window.about_button.toolTip()
+    qtbot.mouseClick(window.about_button, Qt.MouseButton.LeftButton)
+    assert "Debug info" in window.output.toPlainText()
+    window.output.clear()
+    qtbot.keyClick(window.input, Qt.Key.Key_F1)
+    text = window.output.toPlainText()
+    assert "somaari-ai builtins:" in text and "`about`" in text
+    assert window.input.history[-2:] == ["about", "help"]  # same path as typing them
+
+
 def test_second_line_while_running_is_input_not_a_command(qtbot, window):
     # Was "refused with busy:" until 2026-10-04; now, like a terminal, a line typed while a
     # command runs is its input (sudo's password, apt's [Y/n]) and is never routed or run.

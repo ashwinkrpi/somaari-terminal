@@ -251,8 +251,8 @@ These run inside the app because they change its state. Type `help` for the full
 | `history [N]` | Show the last N commands |
 | `clear` | Clear the output (also **Ctrl+L**) |
 | `exit` | Close the app (also **Ctrl+D** on an empty line) |
-| `help` | Short help with the main keys |
-| `about [copy]` | Version, developer and debug info; `about copy` puts the debug info on the clipboard for bug reports |
+| `help` | Short help with the main keys (also **F1**) |
+| `about [copy]` | Version, developer and debug info (also the **About** button, bottom right, or **Alt+A**); `about copy` puts the debug info on the clipboard for bug reports |
 
 Lines with pipes, `&&` or redirection (`cd x && ls`) go to bash instead.
 
@@ -270,7 +270,7 @@ Lines with pipes, `&&` or redirection (`cd x && ls`) go to bash instead.
 ### Keyboard
 
 Everything works without a mouse. The main keys are **Alt+R** run · **Alt+S** stop ·
-**Ctrl+,** settings · **Ctrl+B** panel · **Ctrl+2**/**Ctrl+3** History/Favourites ·
+**Ctrl+,** settings · **Alt+A** about · **F1** help · **Ctrl+B** panel · **Ctrl+2**/**Ctrl+3** History/Favourites ·
 **Ctrl+1** or **Esc** back to the command box · **F6** switch. Every key, by area, with a
 keyboard-only walkthrough: [KEYBOARD-SHORTCUTS.md](KEYBOARD-SHORTCUTS.md).
 

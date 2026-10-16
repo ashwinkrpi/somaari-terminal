@@ -788,3 +788,5 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 - Decision: `--about` text is wrapped to 80 columns. The "Copy debug info" block is exactly the spec format, one line per field, so long values (key_dependencies, ai_provider) are not wrapped there.
 - Reason: the spec fixes the copied format for pasting into issues; wrapping it would break parsing.
 - Decision: in the app, `about copy` uses QClipboard; only the CLI uses wl-copy/xclip/pbcopy/clip.exe (`openers.copy_to_clipboard`, needs WAYLAND_DISPLAY/DISPLAY respectively).
+- Decision (2026-10-16): the About button and F1 submit `about` / `help` through the same path as a double-clicked panel row (echoed, added to history, routed). About prints into the output; there is no About dialog.
+- Reason: ABOUT_SPEC §1 asks for an About item in GUI apps; reusing the typed path keeps one code path (turn tracking, busy handling) and the output view already renders the About block and its links. Alt+A and F1 were unused.
