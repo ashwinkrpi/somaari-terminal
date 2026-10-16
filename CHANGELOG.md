@@ -121,3 +121,4 @@
 - [2026-10-16] install.sh stamps build commit/date (scripts/stamp_build.py → git-ignored _build_info.json) — About shows which build is installed; `dev` from source
 - [2026-10-16] Real screenshot on the Pages site (site/overview.png) replaces the placeholder — Pages deploys only site/, so docs/images/ is not reachable
 - [2026-10-16] About is discoverable: startup line names `help` (F1) and `about`, About button (Alt+A) in the status bar, F1 runs `help`, help text leads with `about` — About was only reachable by typing it; ABOUT_SPEC wants an About item in GUI apps
+- [2026-10-16] Commands get ~/.local/bin and ~/bin on PATH when they exist — uv/pipx etc. were "command not found" when the app was launched from the XFCE menu, whose session PATH never read ~/.profile

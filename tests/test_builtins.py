@@ -155,6 +155,21 @@ def test_session_env_hides_app_keys_and_pagers():
     assert env["TERM"] == "xterm"
 
 
+def test_session_env_adds_existing_user_bin_dirs(tmp_path):
+    (tmp_path / ".local" / "bin").mkdir(parents=True)
+    env = Session.create(base_env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}).env
+    # ~/bin does not exist, so only ~/.local/bin is added, in front (as ~/.profile does)
+    assert env["PATH"] == f"{tmp_path}/.local/bin:/usr/bin:/bin"
+
+
+def test_session_env_does_not_duplicate_user_bin_dir(tmp_path):
+    local_bin = tmp_path / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    path = f"/usr/bin:{local_bin}"
+    env = Session.create(base_env={"HOME": str(tmp_path), "PATH": path}).env
+    assert env["PATH"] == path
+
+
 # --- the rest -----------------------------------------------------------------------------
 
 

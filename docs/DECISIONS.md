@@ -790,3 +790,7 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 - Decision: in the app, `about copy` uses QClipboard; only the CLI uses wl-copy/xclip/pbcopy/clip.exe (`openers.copy_to_clipboard`, needs WAYLAND_DISPLAY/DISPLAY respectively).
 - Decision (2026-10-16): the About button and F1 submit `about` / `help` through the same path as a double-clicked panel row (echoed, added to history, routed). About prints into the output; there is no About dialog.
 - Reason: ABOUT_SPEC §1 asks for an About item in GUI apps; reusing the typed path keeps one code path (turn tracking, busy handling) and the output view already renders the About block and its links. Alt+A and F1 were unused.
+
+## 2026-10-16 Per-user bin dirs added to the command PATH
+- Decision: `session_env` prepends `~/.local/bin` and `~/bin` to PATH if they exist and are missing (same rule as Debian's ~/.profile). Nothing else from shell rc files is imported.
+- Reason: the Twister OS XFCE session starts without reading ~/.profile, so a menu-launched app had no ~/.local/bin and tools installed there (uv via its installer, pipx) failed. Sourcing rc files would run arbitrary shell code at startup; adding two well-known dirs is predictable.

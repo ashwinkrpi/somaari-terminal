@@ -20,10 +20,26 @@ SESSION_ENV_OVERRIDES = {
 }
 SESSION_ENV_DROP = frozenset({"COLORTERM"})
 
+# Per-user bin dirs that Debian's ~/.profile puts on PATH. A desktop session that never read
+# ~/.profile (seen on Twister OS/XFCE) leaves them out, so tools installed there (uv, pipx, ...)
+# would be "command not found" when launched from the menu. Added only if they exist.
+USER_BIN_DIRS = ("bin", ".local/bin")
+
+
+def _with_user_bins(path: str, home: str) -> str:
+    parts = [p for p in path.split(os.pathsep) if p]
+    for name in USER_BIN_DIRS:
+        d = os.path.join(home, name)
+        if d not in parts and os.path.isdir(d):
+            parts.insert(0, d)
+    return os.pathsep.join(parts)
+
 
 def session_env(base: Mapping[str, str]) -> dict[str, str]:
     env = {k: v for k, v in base.items() if k not in PRIVATE_ENV_KEYS and k not in SESSION_ENV_DROP}
     env.update(SESSION_ENV_OVERRIDES)
+    home = env.get("HOME") or str(Path.home())
+    env["PATH"] = _with_user_bins(env.get("PATH") or os.defpath, home)
     return env
 
 
