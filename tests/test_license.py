@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_license_file_is_mit():
     text = (ROOT / "LICENSE").read_text(encoding="utf-8")
     assert text.startswith("MIT License")
-    assert "Copyright (c) 2026 Ashwin KR" in text
+    assert "Copyright (c) 2026 Ashwin Koppam Raghavendra" in text
 
 
 def test_pyproject_declares_mit_license():
