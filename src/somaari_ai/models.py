@@ -36,7 +36,6 @@ class RouteDecision(BaseModel):
     search_query: str | None = None
     application: str | None = None
     reason: str = ""
-    candidates_considered: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _fields_for_intent(self) -> RouteDecision:

@@ -17,7 +17,7 @@ import os
 import platform
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from somaari_ai.ai.generator import GenContext, RecentTurn, cap
 from somaari_ai.candidates import Candidate, RecentPath
@@ -25,7 +25,6 @@ from somaari_ai.config import AppConfig
 from somaari_ai.history import Turn, clip
 from somaari_ai.openers import AppRegistry
 from somaari_ai.redact import redact_text
-from somaari_ai.session import Session
 
 MAX_APPS = 30
 EXCERPT_LINE_CHARS = 120
@@ -196,23 +195,3 @@ def build_generator_context(
         current_folder=folder_label(cwd, cfg),
         recent_turns=list(recent),
     )
-
-
-def build_context(
-    text: str,
-    session: Session,
-    turns: Sequence[Turn],
-    cfg: AppConfig,
-    for_: Literal["jev", "generator"],
-    apps: AppRegistry | None = None,
-) -> dict[str, Any] | GenContext:
-    """Jev state or generator context for `text`, with the recent turns (current one excluded).
-
-    "jev" needs `apps` and checks installed apps: call it off the GUI thread.
-    """
-    recent = recent_turns(turns, cfg)
-    if for_ == "jev":
-        if apps is None:
-            raise ValueError("the Jev state needs the app registry")
-        return build_jev_state(text, session.cwd, session.env, cfg, apps, recent)
-    return build_generator_context(text, session.cwd, cfg, recent)

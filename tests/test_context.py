@@ -146,18 +146,18 @@ def test_file_names_relative_and_private(isolated_home):
     assert context.recent_turns([turn], no_names)[0].listed_files == []
 
 
-def test_build_context_for_jev_and_generator(isolated_home):
-    session = Session.create(cwd=isolated_home, base_env={})
-    turns = [new_turn("show the python files", isolated_home)]
-    state = context.build_context(
-        "open the main one", session, turns, AppConfig(), "jev", registry(set())
+def test_jev_state_and_generator_context_carry_recent_turns(isolated_home):
+    cfg = AppConfig()
+    recent = context.recent_turns([new_turn("show the python files", isolated_home)], cfg)
+    state = context.build_jev_state(
+        "open the main one", isolated_home, {}, cfg, registry(set()), recent
     )
     assert state["recent_turns"] == [
         {"request": "show the python files", "handled_as": "unknown", "folder": "home"}
     ]
-    gen = context.build_context("delete those", session, turns, AppConfig(), "generator")
+    gen = context.build_generator_context("delete those", isolated_home, cfg, recent)
     assert gen.payload()["recent_turns"][0]["request"] == "show the python files"
-    empty = context.build_context("x", session, [], AppConfig(), "jev", registry(set()))
+    empty = context.build_jev_state("x", isolated_home, {}, cfg, registry(set()))
     assert "recent_turns" not in empty
 
 

@@ -8,9 +8,9 @@ from somaari_ai.history import (
     TURNS_FILE,
     CommandHistory,
     OutputSummarizer,
+    Turn,
     TurnHistory,
     listed_files,
-    load_turns,
     new_turn,
 )
 
@@ -71,7 +71,7 @@ def test_persist_appends_redacted_jsonl(tmp_path):
     assert json.loads(path.read_text())["route"] == "shell"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert stat.S_IMODE(directory.stat().st_mode) == 0o700
-    assert [t.route for t in load_turns(directory, 10)] == ["shell"]
+    assert Turn.model_validate_json(path.read_text()).route == "shell"
 
 
 def test_persist_off_writes_nothing(tmp_path):
@@ -91,12 +91,6 @@ def test_turns_file_rotates(tmp_path, monkeypatch):
         h.persist(h.finish())
     assert (tmp_path / (TURNS_FILE + ".1")).exists()
     assert (tmp_path / TURNS_FILE).stat().st_size < 1000
-
-
-def test_load_turns_skips_bad_lines(tmp_path):
-    (tmp_path / TURNS_FILE).write_text('not json\n{"time": 1, "input": "x", "cwd": "/"}\n')
-    assert [t.input for t in load_turns(tmp_path, 10)] == ["x"]
-    assert load_turns(tmp_path / "missing", 10) == []
 
 
 # --- output summary ----------------------------------------------------------------------------

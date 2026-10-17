@@ -237,22 +237,6 @@ class TurnHistory:
                 log.warning("could not save history: %s", e.strerror or e)
 
 
-def load_turns(directory: Path, limit: int) -> list[Turn]:
-    """The last `limit` saved turns (for tools and tests; the app starts each session empty)."""
-    path = directory / TURNS_FILE
-    try:
-        raw = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
-    turns = []
-    for line in raw[-limit:]:
-        try:
-            turns.append(Turn.model_validate_json(line))
-        except ValueError:
-            continue
-    return turns
-
-
 # --- command recall ----------------------------------------------------------------------------
 
 

@@ -178,7 +178,6 @@ WRAPPER_VALUE_OPTS: dict[str, frozenset[str]] = {
     "watch": frozenset({"-n", "--interval", "-q", "--equexit"}),
     "coproc": frozenset(),
 }
-SU_VALUE_OPTS = frozenset({"-c", "--command", "-s", "--shell", "-g", "--group", "-G", "-w"})
 SHELL_VALUE_OPTS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
 # find predicates that narrow what -delete/-exec touch (without one, `find / -delete` is total).
 FIND_FILTERS = frozenset(

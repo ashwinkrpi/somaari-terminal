@@ -123,3 +123,4 @@
 - [2026-10-16] About is discoverable: startup line names `help` (F1) and `about`, About button (Alt+A) in the status bar, F1 runs `help`, help text leads with `about` — About was only reachable by typing it; ABOUT_SPEC wants an About item in GUI apps
 - [2026-10-16] Commands get ~/.local/bin and ~/bin on PATH when they exist — uv/pipx etc. were "command not found" when the app was launched from the XFCE menu, whose session PATH never read ~/.profile
 - [2026-10-17] Output view draws each batch in one edit block — coloured and progress-bar output ~4x faster on the GUI thread (3 000 coloured lines: 1.4 s → 0.3 s), same text and colours
+- [2026-10-17] Removed unused code: context.build_context, history.load_turns, RouteDecision.candidates_considered, security.SU_VALUE_OPTS — never called by the app

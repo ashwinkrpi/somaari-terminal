@@ -25,7 +25,6 @@ from somaari_ai.models import Intent, RouteDecision
 def test_valid_decisions(fields):
     decision = RouteDecision(source="detector", **fields)
     assert decision.intent is fields["intent"]
-    assert decision.candidates_considered == []
 
 
 @pytest.mark.parametrize(
