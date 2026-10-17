@@ -1941,6 +1941,35 @@ def test_new_output_keeps_the_selection(qtbot, window):
     assert window.output.textCursor().selectedText() == "a"
 
 
+def coloured_rows(n):
+    return "".join(f"\x1b[34md{i}\x1b[0m \x1b[1;32mx{i}\x1b[0m f{i}\n" for i in range(n))
+
+
+def test_coloured_batch_in_one_feed_keeps_the_selection(window):
+    """Many colour spans and a \\r redraw in one chunk (rendered as one edit block)."""
+    view = window.output
+    view.clear()
+    view.append("keep")
+    view.selectAll()
+    view.feed("\n" + coloured_rows(20) + "10%\r100%\n")
+    view.end_stream()
+    text = view.toPlainText()
+    assert text == "keep\n" + "".join(f"d{i} x{i} f{i}\n" for i in range(20)) + "100%\n"
+    cursor = QTextCursor(view.document())
+    cursor.setPosition(text.rindex("x19") + 1)
+    assert cursor.charFormat().fontWeight() == QFont.Weight.Bold
+    assert view.textCursor().selectedText() == "keep"
+
+
+def test_coloured_batch_trims_scrollback(qtbot):
+    win = MainWindow(AppConfig.model_validate({"terminal": {"scrollback_lines": 100}}))
+    qtbot.addWidget(win)
+    win.output.feed(coloured_rows(150))
+    win.output.end_stream()
+    assert win.output.document().blockCount() == 100
+    assert win.output.toPlainText().endswith("d149 x149 f149\n")
+
+
 def test_ctrl_l_still_clears_output(qtbot, window):
     window.output.append("junk")
     qtbot.keyClick(window.input, Qt.Key.Key_L, CTRL)

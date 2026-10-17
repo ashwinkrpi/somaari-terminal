@@ -315,11 +315,16 @@ class TerminalView(QPlainTextEdit):
         if not tokens:
             return
         repin = self._pinned()
+        # One edit block per batch: the document is laid out (and scrollback trimmed) once, not
+        # once per colour span. Coloured output was ~10x slower on the Pi without it.
+        batch = QTextCursor(self.document())
+        batch.beginEditBlock()
         for token in tokens:
             if isinstance(token, CarriageReturn):
                 self._overwrite_line = True
             else:
                 self._insert(token.text, self.char_format(kind, token.fg, token.bold))
+        batch.endEditBlock()
         repin()
 
     def clear(self) -> None:

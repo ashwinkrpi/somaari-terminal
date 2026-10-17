@@ -83,6 +83,20 @@ The ~10 ms to first output covers starting `bash -c` in a PTY on the worker pool
 signal hop back to the GUI thread. Output from longer-running commands is also batched every
 30 ms (deliberate: a chatty command can't flood the GUI thread).
 
+### Output view rendering (2026-10-17)
+
+Each output batch is drawn in one `QTextDocument` edit block, so the document is laid out and
+the scrollback trimmed once per batch instead of once per colour span. GUI-thread time to draw
+output (offscreen, 4 KiB chunks, median of 5; identical text and formatting before and after):
+
+| Output | Before | After |
+|---|---|---|
+| 3 000 coloured lines (`ls --color` style, 6 spans per line) | 1 446 ms | 317 ms |
+| 2 000 progress-bar redraws (`\r`) | 333 ms | 72 ms |
+| `seq 1 20000` (one span per chunk) | 198 ms | 195 ms |
+
+Startup, idle CPU, RSS and per-input latency were unchanged by this (remeasured).
+
 ## AI calls (live, `perf_bench.py ai`, 4 requests)
 
 | Step (ms from Enter) | shell_request (3) | ask_ai (1) |
