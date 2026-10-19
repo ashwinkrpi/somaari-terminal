@@ -6,8 +6,8 @@ were opened. Turns live in an in-memory ring buffer (history.max_turns) that con
 for AI requests; with history.persist they are also appended to
 ~/.local/share/somaari-ai/history/turns.jsonl. Full output is never kept.
 
-Command recall (Up/Down) is saved separately, one redacted line per command, like
-bash_history (history.save_commands). No GUI imports; file writes are small appends.
+Command recall (Up/Down) lives in the user's shell history file: see shell_history.py.
+No GUI imports; file writes are small appends.
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ from somaari_ai.redact import redact_text
 log = logging.getLogger(__name__)
 
 TURNS_FILE = "turns.jsonl"
-COMMANDS_FILE = "commands"
 MAX_LINE_CHARS = 200  # one kept output line
 MAX_INPUT_CHARS = 2000  # one kept input / command
 MAX_TURNS_FILE_BYTES = 1_000_000  # turns.jsonl is rotated to turns.jsonl.1 beyond this
@@ -235,73 +234,6 @@ class TurnHistory:
                 _append(path, line)
             except OSError as e:
                 log.warning("could not save history: %s", e.strerror or e)
-
-
-# --- command recall ----------------------------------------------------------------------------
-
-
-class CommandHistory:
-    """Up/Down recall saved across sessions, redacted, capped at `max_entries` lines."""
-
-    def __init__(self, path: Path | None, max_entries: int = 1000):
-        self.path = path  # None = not saved
-        self.max_entries = max_entries
-        self._lock = threading.Lock()
-        self._pending: deque[str] = deque()  # queued on the GUI thread, written by flush()
-
-    def load(self) -> list[str]:
-        if self.path is None:
-            return []
-        try:
-            lines = self.path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            return []
-        lines = [x for x in lines if x.strip()]
-        if len(lines) > self.max_entries:
-            lines = lines[-self.max_entries :]
-            self._rewrite(lines)
-        return lines
-
-    def append(self, command: str) -> None:
-        """Save one command (redacted, one line). Blocking write: fine on the worker pool."""
-        self.queue(command)
-        self.flush()
-
-    def queue(self, command: str) -> None:
-        """Non-blocking (GUI thread): remember a command for the next flush(), in typing order."""
-        if self.path is not None and command.strip():
-            self._pending.append(command)
-
-    def flush(self) -> None:
-        """Write every queued command, oldest first. Blocking: run it on the worker pool.
-
-        Each command queues before its flush job starts, and the lock makes one job drain the
-        queue at a time, so the file keeps typing order even when two jobs run at once.
-        """
-        if self.path is None:
-            return
-        with self._lock:
-            while self._pending:
-                command = self._pending.popleft()
-                line = clip(redact_text(" ".join(command.split("\n")).strip()), MAX_INPUT_CHARS)
-                try:
-                    private_dir(self.path.parent)
-                    _append(self.path, line + "\n")
-                except OSError as e:
-                    log.warning("could not save command history: %s", e.strerror or e)
-
-    def _rewrite(self, lines: list[str]) -> None:
-        if self.path is None:
-            return
-        with self._lock:
-            try:
-                tmp = self.path.with_name(self.path.name + ".tmp")
-                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write("".join(x + "\n" for x in lines))
-                tmp.replace(self.path)
-            except OSError as e:
-                log.warning("could not trim command history: %s", e.strerror or e)
 
 
 def private_dir(directory: Path) -> None:

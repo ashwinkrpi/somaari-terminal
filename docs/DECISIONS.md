@@ -510,7 +510,8 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   not a score, so there is nothing for AI to invent.
 - 2026-09-29 — The Jev intent setting and the target instruction mention `recent_turns` /
   `recent_requests` (so QUESTIONS_VERSION changed: calibration data before and after stays apart).
-- 2026-09-29 — Command recall is saved to `history/commands` one redacted line per command (≤
+- 2026-09-29 — (Superseded 2026-10-19: recall now lives in the shell's history file.) Command
+  recall is saved to `history/commands` one redacted line per command (≤
   `history.max_commands`, trimmed on load), appended on the worker pool when the input adds an
   entry. Loaded once at window start (a small read). In-session recall stays unredacted, like
   bash. — A reloaded `[REDACTED]` line won't work if re-run, which is the point.
@@ -794,3 +795,16 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 ## 2026-10-16 Per-user bin dirs added to the command PATH
 - Decision: `session_env` prepends `~/.local/bin` and `~/bin` to PATH if they exist and are missing (same rule as Debian's ~/.profile). Nothing else from shell rc files is imported.
 - Reason: the Twister OS XFCE session starts without reading ~/.profile, so a menu-launched app had no ~/.local/bin and tools installed there (uv via its installer, pipx) failed. Sourcing rc files would run arbitrary shell code at startup; adding two well-known dirs is predictable.
+
+## 2026-10-19 Secret guard before any AI request
+- Decision: when `redact.has_secret(text)` (redact_text would mask something), `router.secret_guard` stops the request before Jev and the generator and shows a local-only chooser: run as typed (user origin, policy-checked), edit, cancel. No web search option either. Jev state requests are now redacted as well (they were sent raw; only the generator redacted).
+- Reason: a `! gh secret set <deploy-hook URL>` line went to OpenRouter. Redaction alone is not enough: anything redact.py misses would leave the machine, and a masked request still gets a command built around it. Lines the detector already recognises as shell commands are unchanged (never sent to AI).
+
+## 2026-10-19 Webhook and signed URLs are redacted
+- Decision: mask everything after a `/webhook(s)/`, `/hook(s)/`, `/webhook-test/`, `/deploy_hooks/` path segment or a `hooks.<host>/` host, and `sig` / `signature` / `X-Amz-Signature` / `X-Goog-Signature` query values.
+- Reason: the token in those URLs is often a UUID, which the random-token heuristic deliberately skips (git hashes, UUIDs). A repo path containing `/hooks/` may be masked too; masking a harmless value beats leaking a deploy hook.
+
+## 2026-10-19 Recall and History panel come from the shell's own history file
+- Decision: `shell_history.py` finds the login shell (passwd entry, else $SHELL) and its file: `history.shell_history_file`, else $HISTFILE, else the last `HISTFILE=` in the shell's rc files, else the default (zsh ~/.zsh_history/.histfile, bash ~/.bash_history, fish $XDG_DATA_HOME/fish/fish_history, tcsh ~/.history, ksh ~/.sh_history, mksh ~/.mksh_history; sh/dash none). Recall and the panel show it, re-read on change through QFileSystemWatcher (inotify, no polling). Commands that run (user or AI, after policy and confirmation) and shell builtins are appended in the shell's format (zsh EXTENDED_HISTORY + metafied bytes, bash `#time` lines when the file uses them, fish `- cmd:`, tcsh `#+time`), redacted, with one O_APPEND write. ksh/mksh files are binary: read best-effort, never written. A line typed with a leading space is not saved (HIST_IGNORE_SPACE). Natural-language requests stay in this session's Up/Down recall but are never written. `history/commands` is no longer read or written (an old file is left in place).
+- Reason: the user removed a leaked line from ~/.zsh_history and it stayed in somaari-ai's own copy; one source of truth means a deleted line is gone everywhere, and the user chose to have somaari-ai write back to it like a real terminal. Reads take the writer's lock and include still-queued commands, and a read started before the latest command ran is discarded and redone, so the panel never drops a command that just ran.
+- Multi-line history entries are shown and recalled as one line (the input is a QLineEdit).

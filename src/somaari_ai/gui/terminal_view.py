@@ -409,7 +409,7 @@ class CommandInput(QLineEdit):
         return list(self._history)
 
     def set_history(self, entries: list[str]) -> None:
-        """Replace recall with saved entries (oldest first), e.g. from history.CommandHistory."""
+        """Replace recall with saved entries (oldest first), e.g. from the shell's history file."""
         self._history = [e for e in entries if e.strip()][-max(self.max_history, 1) :]
         self._index = len(self._history)
         self._draft = ""

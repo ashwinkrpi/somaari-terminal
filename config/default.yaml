@@ -260,8 +260,12 @@ privacy:
 
 history:
   persist: true             # save finished turns (redacted) to ~/.local/share/somaari-ai/history/turns.jsonl
-  save_commands: true       # Up/Down recall across sessions (redacted), in history/commands
-  max_commands: 1000
+  # Up/Down recall and the History panel show your login shell's history file (zsh, bash,
+  # fish, tcsh; ksh/mksh read-only). Commands run here are appended to it, secrets masked;
+  # a command typed with a leading space is not saved (like HIST_IGNORE_SPACE).
+  save_commands: true       # false = never write to the shell's history file
+  shell_history_file: ""    # "" = detect ($HISTFILE, HISTFILE= in rc files, shell default)
+  max_commands: 1000        # newest entries loaded for recall
   max_turns: 50             # turns kept in memory this session
   context_turns: 5          # recent turns AI requests may see ("open the main one")
   context_chars: 1500       # size budget for those turns; oldest dropped first

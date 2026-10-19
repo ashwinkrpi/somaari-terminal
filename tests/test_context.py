@@ -209,3 +209,13 @@ def test_three_turn_example(isolated_home, monkeypatch):
     assert len(labels) == 4  # cwd duplicates of the listed files are not offered twice
     assert jev.target_states[0]["recent_requests"] == ["cd ~/projects/x", "show the python files"]
     assert outcome.decision.target == str(project / "main.py")
+
+
+def test_jev_requests_are_redacted(isolated_home):
+    hook = "https://hooks.slack.com/services/T000/B000/XyZ123abc"
+    state = context.build_jev_state(
+        f"post hi to {hook}", isolated_home, {}, AppConfig(), registry(set())
+    )
+    assert state["request"] == "post hi to https://hooks.slack.com/[REDACTED]"
+    target_state = context.build_target_state(f"open {hook}", "x", [])
+    assert "XyZ123abc" not in json.dumps(target_state)

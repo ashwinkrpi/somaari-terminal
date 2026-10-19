@@ -1,6 +1,6 @@
 import pytest
 
-from somaari_ai.redact import MASK, redact_text
+from somaari_ai.redact import MASK, has_secret, redact_text
 
 # All "secrets" below are fake, shaped like the real formats.
 RANDOM_KEY = "Q7vX2mK9pL4rT8wZ3nB6cF1hJ5sD0gYa"
@@ -150,3 +150,52 @@ def test_idempotent():
 )
 def test_benign_text_unchanged(text):
     assert redact_text(text) == text
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        (
+            "gh secret set X --body https://api.cloudflare.com/client/v4/pages/webhooks/"
+            "deploy_hooks/ae2e4265-67e8-4532-a462-e5567530fa0c",
+            "gh secret set X --body https://api.cloudflare.com/client/v4/pages/webhooks/" + MASK,
+        ),
+        (
+            'curl -d @m.json "https://hooks.slack.com/services/T000/B000/XyZ123abc"',
+            f'curl -d @m.json "https://hooks.slack.com/{MASK}"',
+        ),
+        (
+            "curl https://discord.com/api/webhooks/123456/AbC-dEf_123",
+            f"curl https://discord.com/api/webhooks/{MASK}",
+        ),
+        (
+            "curl http://localhost:5678/webhook-test/1b2c3d4e-0000-1111-2222-333344445555",
+            f"curl http://localhost:5678/webhook-test/{MASK}",
+        ),
+        (
+            "wget 'https://b.s3.amazonaws.com/f.tgz?X-Amz-Date=1&X-Amz-Signature=abc123def'",
+            f"wget 'https://b.s3.amazonaws.com/f.tgz?X-Amz-Date=1&X-Amz-Signature={MASK}'",
+        ),
+        (
+            "https://acct.blob.core.windows.net/c/f?sv=2022&sig=AbC%2Bd",
+            f"https://acct.blob.core.windows.net/c/f?sv=2022&sig={MASK}",
+        ),
+    ],
+)
+def test_webhook_and_signed_urls(text, expected):
+    assert redact_text(text) == expected
+    assert has_secret(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ls .git/hooks/pre-commit",
+        "git clone https://github.com/someone/repo",
+        "open https://example.com/hooks",
+        "docker run 3f2a9c1e-1111-2222-3333-444455556666",
+        "",
+    ],
+)
+def test_no_false_positive_secret(text):
+    assert not has_secret(text)

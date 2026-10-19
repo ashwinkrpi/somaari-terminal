@@ -56,6 +56,25 @@ _KEY_VALUE = re.compile(
     """
 )
 
+# Webhook URLs carry their secret in the path: hooks.slack.com/services/…, …/webhooks/<id>/<token>,
+# Cloudflare …/webhooks/deploy_hooks/<uuid>, n8n …/webhook-test/<uuid>. Everything after the
+# hook segment is masked (a UUID there is a credential, unlike a bare UUID).
+_WEBHOOK_URL = re.compile(
+    r"""(?ix)
+    (\bhttps?://
+      (?: hooks?\.[^\s/"'<>]+/
+        | [^\s/"'<>]+(?:/[^\s/?#"'<>]+)*?/(?:web)?hooks?(?:[-_](?:test|catch))?/
+        | [^\s/"'<>]+(?:/[^\s/?#"'<>]+)*?/deploy[-_]?hooks?/
+      ))
+    ([^\s"'<>]+)
+    """
+)
+
+# Signed URLs (S3/GCS presigned, Azure SAS): ?sig=… / &X-Amz-Signature=…
+_SIGNED_QUERY = re.compile(
+    r"(?i)([?&](?:sig|signature|x-amz-signature|x-goog-signature)=)([^&\s\"'#]+)"
+)
+
 # --password value / --token value (space-separated long flags)
 _LONG_FLAG = re.compile(r"(?i)(--(?:password|passwd|pass|token|secret|api[-_]?key)\s+)(?!-)(\S+)")
 
@@ -108,6 +127,8 @@ def redact_text(text: str) -> str:
     text = _KNOWN_PREFIXES.sub(MASK, text)
     text = _JWT.sub(MASK, text)
     text = _URL_CREDS.sub(rf"\1:{MASK}@", text)
+    text = _WEBHOOK_URL.sub(rf"\1{MASK}", text)
+    text = _SIGNED_QUERY.sub(rf"\1{MASK}", text)
     text = _AUTH_SCHEME.sub(rf"\1\2{MASK}", text)
     text = _ASSIGNMENT.sub(_mask_value, text)
     text = _KEY_VALUE.sub(_mask_value, text)
@@ -116,3 +137,8 @@ def redact_text(text: str) -> str:
     text = _SSHPASS.sub(rf"\1{MASK}", text)
     text = _TOKEN_CANDIDATE.sub(lambda m: MASK if _looks_random(m.group(0)) else m.group(0), text)
     return text
+
+
+def has_secret(text: str) -> bool:
+    """True when redact_text would mask something: the text must not go to AI services."""
+    return bool(text) and redact_text(text) != text

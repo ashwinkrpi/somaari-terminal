@@ -176,9 +176,14 @@ and never sent anywhere. Only input the detector can't place goes to Jev, and on
 - **Local only:** `~/.local/share/somaari-ai/logs/jev-decisions.jsonl` records each AI decision
   for tuning: your text (secrets masked), the answer and its numbers. For `open …` it records only
   the chosen id, never file names or paths. Turn it off with `jev.log_decisions: false`.
-- **Local only:** `~/.local/share/somaari-ai/history/` keeps two files, neither of them uploaded:
-  - `turns.jsonl`: the turn summaries above, secrets masked. `history.persist: false` stops it.
-  - `commands`: Up/Down recall, secrets masked. `history.save_commands: false` stops it.
+- **Local only:** `~/.local/share/somaari-ai/history/turns.jsonl` keeps the turn summaries
+  above, secrets masked. `history.persist: false` stops it.
+- **Local only:** Up/Down recall and the History panel show your shell's own history file
+  (`~/.zsh_history`, `~/.bash_history`, fish, tcsh; ksh/mksh read-only). Commands run in
+  somaari-ai are appended to it with secrets masked; start a line with a space to keep it out.
+  `history.save_commands: false` stops the writing; `history.shell_history_file` picks the file.
+- **Never sent:** a line that looks like it holds a secret (API key, token, password, webhook
+  URL) is not sent to Jev or the generator; you can run it as typed, edit it or cancel.
 
 </details>
 

@@ -343,12 +343,23 @@ class PrivacyConfig(_Section):
 
 class HistoryConfig(_Section):
     persist: bool = True  # append finished turns (redacted) to history/turns.jsonl
-    save_commands: bool = True  # Up/Down recall across sessions (redacted), like bash_history
-    max_commands: int = Field(default=1000, ge=0, le=100_000)
+    # Recall and the History panel come from the login shell's own history file
+    # (shell_history.py); save_commands appends the commands run here to it (redacted).
+    save_commands: bool = True
+    shell_history_file: str = ""  # "" = the login shell's file ($HISTFILE, rc files, default)
+    max_commands: int = Field(default=1000, ge=0, le=100_000)  # newest entries loaded
     max_turns: int = Field(default=50, ge=1, le=1000)  # kept in memory this session
     context_turns: int = Field(default=5, ge=0, le=20)  # recent turns AI requests may see
     context_chars: int = Field(default=1500, ge=0, le=10_000)  # their JSON size budget
     panel_commands: int = Field(default=50, ge=1, le=1000)  # recent commands in the side panel
+
+    @field_validator("shell_history_file")
+    @classmethod
+    def _history_file_absolute(cls, v: str) -> str:
+        v = v.strip()
+        if v and not (v.startswith(("/", "~/", "$"))):
+            raise ValueError("history.shell_history_file must be absolute or start with ~/")
+        return v
 
 
 class LoggingConfig(_Section):

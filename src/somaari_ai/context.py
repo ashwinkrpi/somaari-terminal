@@ -156,7 +156,7 @@ def build_jev_state(
 ) -> dict[str, Any]:
     """The routing request's state. Call off the GUI thread (checks installed apps)."""
     state: dict[str, Any] = {
-        "request": text.strip(),
+        "request": redact_text(text.strip()),
         "system": {"os": os_name(), "desktop": desktop_name(env)},
         "current_folder": folder_label(cwd, cfg),
         "installed_apps": apps.installed_aliases()[:MAX_APPS],
@@ -174,7 +174,7 @@ def build_target_state(
     Only labels go out (built per privacy.share_filenames / share_paths in candidates.py).
     """
     state: dict[str, Any] = {
-        "request": text.strip(),
+        "request": redact_text(text.strip()),
         "current_folder": folder,
         "candidates": {c.id: c.label for c in candidates},
     }

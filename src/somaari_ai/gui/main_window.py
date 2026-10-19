@@ -12,15 +12,18 @@ While a command runs, the input types into it (masked while it reads a password,
 
 Each submitted line is a history.Turn: how it was routed and a short result summary. Jev, the
 generator and `open …` target resolution see the recent turns via context.py (summaries only),
-so "open the main one" after "show the python files" can work. Finished turns and command
-recall are saved (redacted) on the worker pool. The side panel (History/Favourites) only fills
-the input or submits it like typed input; it has no path of its own to the shell.
+so "open the main one" after "show the python files" can work. Finished turns are saved
+(redacted) on the worker pool. Up/Down recall and the History panel come from the login shell's
+own history file (shell_history.py, re-read when it changes); commands that run here are
+appended to it. The side panel (History/Favourites) only fills the input or submits it like
+typed input; it has no path of its own to the shell. Text holding a likely secret is never sent
+to Jev or the generator (router.secret_guard): it gets a local-only chooser.
 
-Choosers (open targets, low confidence, no generator) are clickable lines that also answer to
-the number keys on an empty input; each only acts on its own options and expires with the next
-request. The status bar shows Jev, the generator that answered last, Ollama and the cwd; it is
-updated after AI calls, never by pinging cloud services. Only Ollama (when enabled) is probed,
-on the worker pool, at most once a minute while the window is shown.
+Choosers (open targets, low confidence, no generator, secret guard) are clickable lines that
+also answer to the number keys on an empty input; each only acts on its own options and expires
+with the next request. The status bar shows Jev, the generator that answered last, Ollama and
+the cwd; it is updated after AI calls, never by pinging cloud services. Only Ollama (when
+enabled) is probed, on the worker pool, at most once a minute while the window is shown.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QFileSystemWatcher, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QCloseEvent,
     QGuiApplication,
@@ -51,7 +54,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from somaari_ai import __version__, completion, openers, profiling, router, security
+from somaari_ai import __version__, completion, openers, profiling, router, security, shell_history
 from somaari_ai.ai.generator import (
     BAD_PROPOSAL_MESSAGE,
     NO_GENERATOR_MESSAGE,
@@ -97,8 +100,6 @@ from somaari_ai.gui.terminal_view import (
 )
 from somaari_ai.gui.worker import JobContext, Worker, WorkerPool
 from somaari_ai.history import (
-    COMMANDS_FILE,
-    CommandHistory,
     OutputSummarizer,
     ResultSummary,
     Turn,
@@ -116,6 +117,9 @@ ACTION_SCHEME = "act"  # action choosers: act:<serial>:<router.ChooserOption.act
 EDIT_SCHEME = "edit"  # edit:<serial> puts that AI proposal into the input
 STATUS_CHECK_MS = 60_000  # the Ollama probe timer (only when enabled and the window is shown)
 MAX_COMPLETIONS_SHOWN = 100
+HISTORY_RELOAD_MS = 300  # coalesce a burst of shell-history file changes into one re-read
+# somaari-ai's own builtins: not shell commands, so not written to the shell's history file.
+APP_ONLY_BUILTINS = frozenset({"about", "help"})
 PANEL_WIDTH = 280  # the History/Favourites panel's starting width (px; the user can drag it)
 
 
@@ -186,9 +190,19 @@ class MainWindow(QMainWindow):
         self._output_tail = OutputTail(self._config.privacy.output_chars)  # "summarise that"
         hist, history_dir = self._config.history, app_paths().history_dir
         self.turns = TurnHistory(hist.max_turns, history_dir if hist.persist else None)
-        self.command_history = CommandHistory(
-            history_dir / COMMANDS_FILE if hist.save_commands else None, hist.max_commands
-        )
+        # The login shell's history file (shell_history.py): found now (a few small rc files,
+        # read once), its contents read on the pool.
+        self.shell_history = shell_history.locate(hist.shell_history_file, self.session.env)
+        self._shell_entries: list[str] = []  # what the file holds (+ commands run since)
+        self._session_lines: list[str] = []  # lines typed here: recall keeps those not in it
+        self._run_unsaved: list[str] = []  # run here but not written (saving off / no file)
+        self._unrecorded = False  # the current line was typed with a leading space
+        self._history_serial = 0  # commands recorded so far: a read older than that is stale
+        self._history_writer = shell_history.Appender()
+        self._history_watch = QFileSystemWatcher(self)  # inotify: no polling
+        self._history_reload = QTimer(self)
+        self._history_reload.setSingleShot(True)
+        self._history_reload.setInterval(HISTORY_RELOAD_MS)
         self.favourites = Favourites(app_paths().data_dir / FAVOURITES_FILE)
         self.favourites.load()  # small file, read once
 
@@ -285,10 +299,11 @@ class MainWindow(QMainWindow):
         self.input.choice_selected.connect(self.choose_number)
         self.input.tab_pressed.connect(self.complete_input)
         self.input.max_history = hist.max_commands
-        self.input.set_history(self.command_history.load())  # small file, read once
-        self.input.history_added.connect(self._save_command)
-        self.input.history_added.connect(lambda _: self.panel.set_history(self.input.history))
-        self.panel.set_history(self.input.history)
+        self.input.history_added.connect(self._on_recall_added)
+        self._history_watch.fileChanged.connect(self._history_reload.start)
+        self._history_watch.directoryChanged.connect(self._history_reload.start)
+        self._history_reload.timeout.connect(self.reload_shell_history)
+        self.reload_shell_history()
         self.panel.insert_requested.connect(self.insert_command)
         self.panel.run_requested.connect(self.run_from_panel)
         self.panel.copy_requested.connect(lambda text: QGuiApplication.clipboard().setText(text))
@@ -444,6 +459,8 @@ class MainWindow(QMainWindow):
             self.input.setText(command)  # refuse, but keep what they typed
             return
         self._timing = profiling.start_input()
+        # ` cmd` (typed with a leading space) and whatever it leads to stay out of history.
+        self._unrecorded = not shell_history.should_save(command)
         self._begin_turn(command)
         ctx = DetectContext.create(self.session.cwd, self.session.env, self._config, self.apps)
         outcome = router.route_local(command, self.session, self.input.history, ctx)
@@ -452,6 +469,8 @@ class MainWindow(QMainWindow):
             self.route_with_ai(command.strip())
         elif outcome.builtin is not None:
             self._note_route("builtin", "user")
+            if command.split()[0] not in APP_ONLY_BUILTINS:
+                self._record_command(command)
             self._show_builtin(outcome.builtin)
         elif outcome.decision is not None:
             self._note_route(outcome.decision.intent.value, outcome.decision.source)
@@ -491,7 +510,14 @@ class MainWindow(QMainWindow):
     # --- Jev ---------------------------------------------------------------------------------
 
     def route_with_ai(self, text: str) -> None:
-        """Ask Jev on the worker pool; the GUI stays responsive and Stop cancels the wait."""
+        """Ask Jev on the worker pool; the GUI stays responsive and Stop cancels the wait.
+
+        Text holding a likely secret never leaves the machine: a local-only chooser instead.
+        """
+        if router.secret_guard(text) is not None:
+            self._note_route("secret", "user")
+            self._show_secret_guard(text)
+            return
         ok, reason = jev_available(self._config)
         if not ok:
             self._on_ai_routed(router.unavailable(reason), text=text)
@@ -678,6 +704,11 @@ class MainWindow(QMainWindow):
         """ "No AI generator available." + web search / type it myself / cancel."""
         options = [router.ChooserOption(k, v) for k, v in router.NO_GENERATOR_ACTIONS.items()]
         self._show_actions(text, options, router.NO_GENERATOR_MESSAGE, OutputKind.WARNING)
+
+    def _show_secret_guard(self, text: str) -> None:
+        """Run as typed (user origin, policy-checked) / edit / cancel — nothing goes to AI."""
+        options = [router.ChooserOption(k, v) for k, v in router.SECRET_ACTIONS.items()]
+        self._show_actions(text, options, router.SECRET_MESSAGE, OutputKind.WARNING)
 
     def _run_action(self, action: str) -> None:
         option, text, ai = self._actions[action], self._action_request, self._chooser_ai
@@ -909,6 +940,7 @@ class MainWindow(QMainWindow):
     def _dispatch(self, result: security.ValidationResult) -> None:
         """Run a command the policy allowed or the user approved."""
         command, term = result.command, self._config.terminal
+        self._record_command(command)
         # sudo… runs here (password typed into the input) unless configured to hand off; only
         # full-screen programs, also under sudo, and root shells need a real terminal.
         reason = (
@@ -1200,11 +1232,69 @@ class MainWindow(QMainWindow):
         summary.opened, summary.note = turn.result.opened, turn.result.note
         turn.result = summary
 
-    def _save_command(self, command: str) -> None:
-        saver = self.command_history
-        if saver.path is not None:
-            saver.queue(command)  # in typing order; the job may run beside an earlier one
-            self.pool.start(Worker(lambda ctx: saver.flush(), name="history"))
+    def reload_shell_history(self) -> None:
+        """(Re)read the shell's history file on the pool: at start and when the file changes."""
+        hf, writer = self.shell_history, self._history_writer
+        limit = self._config.history.max_commands
+        if hf is None:
+            self._on_shell_history([])
+            return
+        serial = self._history_serial
+        worker = Worker(lambda ctx: (serial, writer.read(hf, limit)), name="shell-history")
+        # A bound method, not a lambda: Qt drops the result if the window is already gone.
+        worker.signals.finished.connect(self._on_shell_history_read)
+        self.pool.start(worker)
+
+    def _on_shell_history_read(self, result: tuple[int, list[str]]) -> None:
+        serial, entries = result
+        if serial != self._history_serial:
+            # A command ran after this read started and may be missing from it: read again.
+            self._history_reload.start()
+            return
+        self._on_shell_history(entries)
+
+    def _on_shell_history(self, entries: list[str]) -> None:
+        entries = [*entries, *self._run_unsaved]  # run here, not written: kept this session
+        self._shell_entries = entries
+        self.panel.set_history(entries)
+        saved = {shell_history.history_line(x) for x in entries}
+        extra = [x for x in self._session_lines if shell_history.history_line(x) not in saved]
+        self.input.set_history(entries + extra)
+        self._watch_history_file()
+
+    def _watch_history_file(self) -> None:
+        """Watch the file, or its folder until it exists. Re-added each time: a shell that
+        rewrites the file (zsh trimming to SAVEHIST) replaces it and drops the watch."""
+        watch = self._history_watch
+        if watch.files() or watch.directories():
+            watch.removePaths(watch.files() + watch.directories())
+        if self.shell_history is None:
+            return
+        path = self.shell_history.path
+        target = path if path.exists() else path.parent
+        if target.exists():
+            watch.addPath(str(target))
+
+    def _on_recall_added(self, command: str) -> None:
+        self._session_lines.append(command)
+        del self._session_lines[: -max(self._config.history.max_commands, 1)]
+
+    def _record_command(self, command: str) -> None:
+        """A command ran: list it now, and append it to the shell's history file (pool)."""
+        if self._unrecorded or not shell_history.should_save(command):
+            return  # ` cmd`: kept out of history, like HIST_IGNORE_SPACE
+        line, keep = shell_history.history_line(command), max(self._config.history.max_commands, 1)
+        self._history_serial += 1
+        self._shell_entries.append(line)
+        del self._shell_entries[:-keep]
+        self.panel.set_history(self._shell_entries)
+        hf, writer = self.shell_history, self._history_writer
+        if hf is None or not hf.writable or not self._config.history.save_commands:
+            self._run_unsaved.append(line)
+            del self._run_unsaved[:-keep]
+            return
+        writer.queue(hf, command)  # in run order; the job may run beside an earlier one
+        self.pool.start(Worker(lambda ctx: writer.flush(), name="history"))
 
     # --- side panel ------------------------------------------------------------------------
 

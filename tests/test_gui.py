@@ -1230,30 +1230,105 @@ def test_turns_saved_redacted_on_close(qtbot, window, isolated_home):
     assert SECRET not in path.read_text()
 
 
-def test_command_recall_persists_redacted(qtbot, window, isolated_home):
-    type_command(qtbot, window, "pwd")
-    type_command(qtbot, window, f"export OPENROUTER_API_KEY={SECRET}")
-    path = history_dir(isolated_home) / "commands"
-    qtbot.waitUntil(lambda: path.exists() and path.read_text().count("\n") == 2, timeout=3000)
-    assert SECRET not in path.read_text()
-    window.close()
-    again = MainWindow(AppConfig())
-    qtbot.addWidget(again)
-    assert again.input.history == ["pwd", "export OPENROUTER_API_KEY=[REDACTED]"]
+HOOK = (
+    "https://api.cloudflare.com/client/v4/pages/webhooks/deploy_hooks/"
+    "ae2e4265-67e8-4532-a462-e5567530fa0c"
+)
+
+
+def bash_window(qtbot, home: Path, **history) -> MainWindow:
+    """A window whose shell history is ~/.bash_history (whatever the test machine's shell)."""
+    cfg = {"shell_history_file": str(home / ".bash_history"), **history}
+    win = MainWindow(AppConfig.model_validate({"history": cfg}))
+    qtbot.addWidget(win)
+    return win
+
+
+def test_recall_and_panel_come_from_the_shell_history_file(qtbot, isolated_home):
+    (isolated_home / ".bash_history").write_text("ls -la\ngit status\n")
+    win = bash_window(qtbot, isolated_home)
+    qtbot.waitUntil(lambda: win.input.history == ["ls -la", "git status"], timeout=3000)
+    assert win.panel.history_commands() == ["git status", "ls -la"]
+    qtbot.keyClick(win.input, Qt.Key.Key_Up)
+    assert win.input.text() == "git status"
+
+
+def test_commands_run_are_appended_redacted(qtbot, isolated_home, monkeypatch):
+    monkeypatch.chdir(isolated_home)
+    path = isolated_home / ".bash_history"
+    win = bash_window(qtbot, isolated_home)
+    run_command(qtbot, win, "echo one")
+    type_command(qtbot, win, f"export OPENROUTER_API_KEY={SECRET}")
+    type_command(qtbot, win, " echo hidden")  # leading space: never saved
+    qtbot.waitUntil(lambda: win.run_state is RunState.IDLE, timeout=3000)
+    run_command(qtbot, win, "echo two")
+    qtbot.waitUntil(lambda: path.exists() and path.read_text().count("\n") == 3, timeout=3000)
+    assert path.read_text() == "echo one\nexport OPENROUTER_API_KEY=[REDACTED]\necho two\n"
+    assert win.panel.history_commands() == [
+        "echo two",
+        "export OPENROUTER_API_KEY=[REDACTED]",
+        "echo one",
+    ]
+    win.close()
+    again = bash_window(qtbot, isolated_home)
+    qtbot.waitUntil(lambda: len(again.input.history) == 3, timeout=3000)
     qtbot.keyClick(again.input, Qt.Key.Key_Up)
-    assert again.input.text() == "export OPENROUTER_API_KEY=[REDACTED]"
+    assert again.input.text() == "echo two"
+
+
+def test_line_removed_from_the_file_leaves_the_panel(qtbot, isolated_home):
+    path = isolated_home / ".bash_history"
+    path.write_text(f"ls\ngh secret set {HOOK}\npwd\n")
+    win = bash_window(qtbot, isolated_home)
+    qtbot.waitUntil(lambda: len(win.panel.history_commands()) == 3, timeout=3000)
+    path.write_text("ls\npwd\n")  # edited by hand (or rewritten by another shell)
+    qtbot.waitUntil(lambda: win.panel.history_commands() == ["pwd", "ls"], timeout=3000)
+    assert win.input.history == ["ls", "pwd"]
+
+
+def test_requests_stay_in_recall_but_not_in_the_file(qtbot, isolated_home, monkeypatch):
+    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+    path = isolated_home / ".bash_history"
+    path.write_text("ls\n")
+    win = bash_window(qtbot, isolated_home)
+    qtbot.waitUntil(lambda: win.input.history == ["ls"], timeout=3000)
+    route(qtbot, win, "show me the biggest files here")  # not a command: never written
+    win.reload_shell_history()
+    qtbot.wait(200)
+    assert path.read_text() == "ls\n"
+    assert win.panel.history_commands() == ["ls"]
+    assert win.input.history == ["ls", "show me the biggest files here"]
 
 
 def test_history_saving_can_be_off(qtbot, isolated_home, monkeypatch):
     monkeypatch.chdir(isolated_home)
-    cfg = AppConfig.model_validate({"history": {"persist": False, "save_commands": False}})
-    win = MainWindow(cfg)
-    qtbot.addWidget(win)
+    win = bash_window(qtbot, isolated_home, save_commands=False)
     type_command(qtbot, win, "pwd")
     type_command(qtbot, win, "help")
+    win.reload_shell_history()  # a re-read keeps the commands run this session
+    qtbot.wait(200)
     win.close()
-    assert not history_dir(isolated_home).exists()
+    assert not (isolated_home / ".bash_history").exists()
     assert win.input.history == ["pwd", "help"]  # recall still works in the session
+    assert win.panel.history_commands() == ["pwd"]  # `help` is somaari-ai's, not the shell's
+
+
+def test_text_with_a_secret_never_goes_to_ai(qtbot, window, jev, gen):
+    out = route(qtbot, window, f"! gh secret set {HOOK} -R me/repo")
+    assert jev.states == []
+    assert all(p.calls == [] and p.stream_calls == [] for p in gen.values())
+    assert "not sent to AI" in out
+    assert "run it as a shell command, exactly as typed" in out
+    assert window.turns.current.route == "secret"
+
+
+def test_secret_guard_runs_as_typed_on_request(qtbot, window, jev, monkeypatch):
+    started = []
+    monkeypatch.setattr(window, "start_command", started.append)
+    route(qtbot, window, f"please post to {HOOK}")
+    window.choose_number(1)
+    assert started == [f"please post to {HOOK}"]
+    assert jev.states == []
 
 
 def test_blocked_ai_command_is_noted_not_run(qtbot, window, jev, gen):

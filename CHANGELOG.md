@@ -124,3 +124,7 @@
 - [2026-10-16] Commands get ~/.local/bin and ~/bin on PATH when they exist — uv/pipx etc. were "command not found" when the app was launched from the XFCE menu, whose session PATH never read ~/.profile
 - [2026-10-17] Output view draws each batch in one edit block — coloured and progress-bar output ~4x faster on the GUI thread (3 000 coloured lines: 1.4 s → 0.3 s), same text and colours
 - [2026-10-17] Removed unused code: context.build_context, history.load_turns, RouteDecision.candidates_considered, security.SU_VALUE_OPTS — never called by the app
+- [2026-10-19] Text that looks like it holds a secret (key, token, password, webhook URL) is never sent to Jev or the generator: a local chooser offers run as typed / edit / cancel — `! gh secret set <deploy-hook URL>` went to OpenRouter because `!` is not a program and the URL was not recognised as a secret
+- [2026-10-19] Jev requests are redacted like generator requests — the request text went to Jev unmasked
+- [2026-10-19] Webhook URLs (Cloudflare deploy hooks, Slack, Discord, n8n, …) and signed-URL signatures are masked in logs, history and AI context — their tokens are often UUIDs, which redaction skipped
+- [2026-10-19] Up/Down recall and the History panel show the login shell's own history file (zsh, bash, fish, tcsh; ksh/mksh read-only), re-read when it changes; commands run here are appended to it in the shell's format, redacted, and ` cmd` (leading space) is not saved — a line deleted from ~/.zsh_history stayed in somaari-ai's separate history/commands copy

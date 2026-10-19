@@ -281,8 +281,11 @@ flowchart LR
     RING --> RP["context.recent_paths() → candidates.gather() first"]
 ```
 
-Up/Down recall uses a separate redacted `history/commands` file, written only if
-`history.save_commands` is on. Raw command output is never sent to AI as context.
+Up/Down recall and the History panel show the login shell's own history file (e.g.
+`~/.zsh_history`); commands run here are appended to it, secrets masked, if
+`history.save_commands` is on (a line typed with a leading space is never saved). Raw command
+output is never sent to AI as context, and text holding a likely secret is never sent to AI at
+all (it gets a local-only chooser).
 
 ## 12. Side workflows
 

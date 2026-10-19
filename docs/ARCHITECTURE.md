@@ -37,8 +37,11 @@ Read this when working on routing, security, AI or the executor. Update it as th
 - **History and context (Stage 9):** each submitted line is a `history.Turn` (redacted input,
   route, command run, `ResultSummary`: exit code, first/last 3 output lines, files the output
   listed, things opened). `TurnHistory` is an in-memory ring (`history.max_turns`); finished turns
-  go to `history/turns.jsonl` if `history.persist`; Up/Down recall goes to `history/commands`
-  (redacted) if `history.save_commands`. `context.recent_turns()` turns the last
+  go to `history/turns.jsonl` if `history.persist`. Up/Down recall and the History panel come
+  from the login shell's own history file (`shell_history.py`: `history.shell_history_file`, else
+  `$HISTFILE`, else `HISTFILE=` in the rc files, else the shell's default; zsh/bash/fish/tcsh,
+  ksh/mksh read-only), re-read on change (QFileSystemWatcher); commands that run are appended
+  to it, redacted, if `history.save_commands`. `context.recent_turns()` turns the last
   `history.context_turns` into `RecentTurn` summaries trimmed to `history.context_chars` (privacy
   switches apply); Jev state and generator JSON carry them as `recent_turns`, ask_ai after the
   output block. `context.recent_paths()` feeds listed/opened paths into `candidates.gather()`

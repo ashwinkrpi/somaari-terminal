@@ -1,4 +1,4 @@
-"""Routing: builtins → deterministic detector → Jev.
+"""Routing: builtins → deterministic detector → secret guard → Jev.
 
 route_local() is fast and runs on the GUI thread; route_ai() blocks on the network and runs on
 the worker pool. route() chains both (blocking) for scripts and tests. No GUI imports.
@@ -44,6 +44,7 @@ from somaari_ai.detector import DetectContext, detect, search_query
 from somaari_ai.history import Turn
 from somaari_ai.models import AiRoute, Gate, Intent, RouteDecision
 from somaari_ai.openers import AppRegistry
+from somaari_ai.redact import has_secret
 from somaari_ai.session import Session
 
 log = logging.getLogger(__name__)
@@ -58,6 +59,17 @@ NO_CANDIDATES_MESSAGE = (
 CHOOSE_TARGET_MESSAGE = "I couldn't tell which one you mean — click one or press its number:"
 CHOOSE_ACTION_MESSAGE = "Did you mean — click one or press its number:"
 MAX_CHOICES = 5
+SECRET_MESSAGE = (
+    "That looks like it contains a secret (key, token, password or webhook URL) "  # noqa: S105
+    "— it was not sent to AI."
+)
+
+# The secret-guard chooser: nothing in it sends the text anywhere but the local shell.
+SECRET_ACTIONS: dict[str, str] = {
+    "shell": "run it as a shell command, exactly as typed",
+    "type": "edit it",
+    "cancel": "cancel",
+}
 
 # Jev intents that need the generator (an LLM) to be carried out.
 GENERATOR_INTENTS = frozenset({"shell_request", "ask_ai"})
@@ -100,6 +112,7 @@ class OutcomeKind(StrEnum):
     AI = "ai"  # Jev answered (.ai; .decision only when it can be carried out now)
     UNAVAILABLE = "unavailable"  # no key / disabled / offline / auth / rate limit
     ERROR = "error"  # Jev answered something we can't use
+    SECRET = "secret"  # noqa: S105 — the text holds a likely secret: it never goes to Jev or the generator
 
 
 @dataclass(frozen=True)
@@ -153,6 +166,17 @@ def route_local(
     if decision is None:
         return None
     return RouteOutcome(OutcomeKind.DECISION, decision=decision)
+
+
+def secret_guard(text: str) -> RouteOutcome | None:
+    """A SECRET outcome when `text` holds a likely secret (redact.py), before any AI request.
+
+    Redaction alone is not enough: a masked request can still be routed and turned into a
+    command around the secret, and anything redact.py misses would leave the machine.
+    """
+    if has_secret(text):
+        return RouteOutcome(OutcomeKind.SECRET, message=SECRET_MESSAGE)
+    return None
 
 
 def unavailable(reason: str) -> RouteOutcome:
@@ -340,6 +364,9 @@ def route(
     local = route_local(text, session, history, ctx)
     if local is not None:
         return local
+    guard = secret_guard(text)
+    if guard is not None:
+        return guard
     ok, reason = jev_available(cfg, env)
     if not ok:
         return unavailable(reason)

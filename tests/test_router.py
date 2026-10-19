@@ -485,3 +485,36 @@ def test_risk_hint_threshold():
         AppConfig(),
     )
     assert router.risk_hint(low.ai) is False and router.risk_hint(high.ai) is True
+
+
+HOOK = (
+    "https://api.cloudflare.com/client/v4/pages/webhooks/deploy_hooks/"
+    "ae2e4265-67e8-4532-a462-e5567530fa0c"
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"! gh secret set {HOOK} -R me/repo",  # `!` is not a program: would have gone to Jev
+        "set my key to sk-or-v1-0123456789abcdef0123 please",
+        "post a message to https://hooks.slack.com/services/T000/B000/XyZ123abc",
+    ],
+)
+def test_text_with_a_secret_never_reaches_jev(text, session, apps):
+    client = FakeClassifier(decision("shell_request", 0.97))
+    out = run(text, session, apps, client)
+    assert out.kind is OutcomeKind.SECRET and out.message == router.SECRET_MESSAGE
+    assert client.states == []
+
+
+def test_secret_guard_passes_ordinary_text():
+    assert router.secret_guard("show me the biggest files in downloads") is None
+    assert router.secret_guard("open https://example.com/docs/hooks") is None
+
+
+def test_shell_command_with_a_secret_still_runs_locally(session, apps):
+    client = FakeClassifier(decision("shell_request", 0.97))
+    out = run(f"curl -X POST {HOOK}", session, apps, client)
+    assert out.kind is OutcomeKind.DECISION and out.decision.intent is Intent.SHELL
+    assert client.states == []
