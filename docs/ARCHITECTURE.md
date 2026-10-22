@@ -88,8 +88,8 @@ Read this when working on routing, security, AI or the executor. Update it as th
   "Router error: invalid proposal received."; all down → "AI generator unavailable — <why each>".
   Providers: `openrouter_client.py` (httpx2; strict json_schema + `provider.require_parameters`;
   records the free model the router picked; extra `openrouter_reasoning_tokens`),
-  `anthropic_client.py` (official SDK, imported only on fallback; `output_config` json_schema;
-  `max_retries=0` — the chain is the retry), `ollama_client.py` (httpx2). Cloud providers check
+  `anthropic_client.py` (httpx2, raw Messages API, `anthropic-version: 2023-06-01`;
+  `output_config` json_schema; no retries — the chain is the retry), `ollama_client.py` (httpx2). Cloud providers check
   `privacy.allow_cloud` + key before building a client and again before every request.
 - **What the generator is told:** `GenContext` = request (capped, redacted), OS name, shell, cwd
   (folder name unless `privacy.share_paths`). ask_ai: the request, plus — only for "summarise
@@ -137,8 +137,7 @@ Read this when working on routing, security, AI or the executor. Update it as th
   check → `CommandRunner` (executor.py) on the worker pool. stdout and stderr use separate PTYs;
   exit via pidfd, stop via a self-pipe, so nothing polls. Core modules (session, builtins, ansi,
   executor) import no Qt.
-- **Performance (Stage 12):** heavy modules load on first use (TypeSafe SDK, anthropic SDK only
-  on a Claude fallback, httpx2, tree-sitter via `security.warm()` on the worker pool); the Ollama
+- **Performance (Stage 12):** heavy modules load on first use (TypeSafe SDK, httpx2, tree-sitter via `security.warm()` on the worker pool); the Ollama
   probe runs after the window shows. `--profile` (`profiling.py`) logs startup phases and
   per-input step timings, never the typed text; `scripts/perf_bench.py` measures them
   (docs/PERFORMANCE.md).
@@ -159,6 +158,5 @@ Read this when working on routing, security, AI or the executor. Update it as th
   Repo on the dev Pi: `~/code/ai-projects/somaari-ai` — app code and scripts must never depend on this location.
 - **Stack:** Python 3.11+, PySide6 6.8.x (pinned — glibc 2.36 on this Pi), pydantic v2, PyYAML,
   python-dotenv, platformdirs, tree-sitter + tree-sitter-bash (security parser, lazy), TypeSafe SDK,
-  httpx2 (OpenRouter/Ollama; already used by the TypeSafe and anthropic SDKs), anthropic SDK 1.x
-  (fallback, lazy),
+  httpx2 (OpenRouter, Claude and Ollama over raw HTTP; already used by the TypeSafe SDK),
   ruff, pytest, pytest-qt. No database. X11 session.

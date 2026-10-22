@@ -74,7 +74,7 @@ sequenceDiagram
     A->>A: app.exec() — the event loop
 ```
 
-Heavy modules (TypeSafe SDK, httpx2, tree-sitter, anthropic SDK) are imported the first time they
+Heavy modules (TypeSafe SDK, httpx2, tree-sitter) are imported the first time they
 are used, not at startup.
 
 ## 3. The main input pipeline

@@ -5,8 +5,8 @@ Claude); Ollama joins only when `ollama.enabled`. Any provider error moves on to
 provider. An answer that isn't a valid proposal is retried once on the same provider first. A
 valid answer, including "cannot", is final.
 
-Blocking by design: call from the worker pool. Provider modules (and the anthropic SDK) are
-imported only when a provider is first needed. No GUI imports.
+Blocking by design: call from the worker pool. Provider modules (and httpx2) are imported
+only when a provider is first needed. No GUI imports.
 
 What leaves the Pi: the request, the OS name, the shell, the current folder (a name only,
 unless privacy.share_paths) and short summaries of recent turns (context.py); for "summarise

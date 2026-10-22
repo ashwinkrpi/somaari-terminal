@@ -96,7 +96,7 @@ def no_live_ai(monkeypatch):
 
     for cls, method in (
         (openrouter_client.OpenRouterClient, "_http"),
-        (anthropic_client.AnthropicClient, "_sdk"),
+        (anthropic_client.AnthropicClient, "_http"),
         (ollama_client.OllamaClient, "_http"),
     ):
         real = getattr(cls, method)

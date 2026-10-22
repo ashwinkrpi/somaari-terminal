@@ -114,17 +114,16 @@ def test_window_starts_without_ai_sdks(isolated_home):
     assert out == "[]"
 
 
-def test_claude_sdk_loads_only_on_fallback(isolated_home):
-    """A proposal from OpenRouter must not import the ~26 MB Anthropic SDK."""
+def test_claude_fallback_needs_no_anthropic_sdk(isolated_home):
+    """OpenRouter down → Claude answers over plain httpx2; the ~26 MB SDK is never imported."""
     out = run_isolated(
         """
         import json, os, sys
         sys.path.insert(0, "tests")
         import httpx2
-        from generator_fakes import OPENROUTER_KEY, completion, proposal_json
+        from generator_fakes import OPENROUTER_KEY, proposal_json
         from somaari_ai.ai.generator import Generator
-        from somaari_ai.ai import openrouter_client
-        from somaari_ai.ai.openrouter_client import OpenRouterClient
+        from somaari_ai.ai import anthropic_client, openrouter_client
         from somaari_ai.config import AppConfig
         from somaari_ai.context import build_generator_context
         from pathlib import Path
@@ -132,22 +131,31 @@ def test_claude_sdk_loads_only_on_fallback(isolated_home):
         os.environ["OPENROUTER_API_KEY"] = OPENROUTER_KEY
         os.environ["ANTHROPIC_API_KEY"] = "sk-ant-api03-" + "t" * 32
         cfg = AppConfig()
-        body = json.dumps(completion(proposal_json("ls"))).encode()
-        transport = httpx2.MockTransport(lambda request: httpx2.Response(200, content=body))
+        claude = {
+            "type": "message", "role": "assistant", "model": "claude-haiku-4-5-20251001",
+            "content": [{"type": "text", "text": proposal_json("ls")}],
+            "stop_reason": "end_turn",
+        }
 
-        class MockedOpenRouter(OpenRouterClient):
-            def __init__(self, cfg):
-                super().__init__(cfg, transport=transport)
+        def mocked(cls, response):
+            class Mocked(cls):
+                def __init__(self, cfg):
+                    super().__init__(cfg, transport=httpx2.MockTransport(lambda r: response))
+            return Mocked
 
-        # The real provider chain (build_provider), with only OpenRouter's HTTP mocked.
-        openrouter_client.OpenRouterClient = MockedOpenRouter
+        # The real provider chain (build_provider), with only the HTTP mocked.
+        openrouter_client.OpenRouterClient = mocked(
+            openrouter_client.OpenRouterClient, httpx2.Response(503, json={})
+        )
+        anthropic_client.AnthropicClient = mocked(
+            anthropic_client.AnthropicClient, httpx2.Response(200, json=claude)
+        )
         gen = Generator(cfg)
-        assert gen.available()[0] and gen.cloud_ready()
         proposal = gen.generate_command(build_generator_context("list", Path.cwd(), cfg, []))
-        print(proposal.provider, "anthropic" in sys.modules)
+        print(proposal.provider, proposal.command, "anthropic" in sys.modules)
         """
     )
-    assert out == "openrouter False"
+    assert out == "anthropic ls False"
 
 
 def test_perf_bench_parses_profile_lines(profile_out):

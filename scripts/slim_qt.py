@@ -203,7 +203,10 @@ def main(argv: list[str] | None = None) -> int:
     if why:
         print(f"slim_qt: kept PySide6 as installed ({why})", file=sys.stderr)
         return 1
-    print(f"slim_qt: removed {freed / 1e6:.0f} MB of unused PySide6 files")
+    if freed:
+        print(f"slim_qt: removed {freed / 1e6:.0f} MB of unused PySide6 files")
+    else:
+        print("slim_qt: PySide6 is already slim")
     return 0
 
 

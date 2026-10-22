@@ -26,9 +26,7 @@ dependencies = [
     "tree-sitter-bash>=0.25,<0.26",
     # Official TypeSafe SDK for Jev (pure Python; pulls httpx2, tenacity) — see docs/DECISIONS.md
     "typesafe-sdk>=0.7.2,<0.8",
-    # Claude API fallback for the generator (official SDK, lazy-imported) — see docs/DECISIONS.md
-    "anthropic>=1.8,<2",
-    # HTTP client for OpenRouter/Ollama; already pulled in by typesafe-sdk and anthropic
+    # HTTP client for OpenRouter, Claude and Ollama; already pulled in by typesafe-sdk
     "httpx2>=2.13,<3",
     # Shared About section data/collector; unversioned, tracks main — see docs/DECISIONS.md
     "somaari-common @ git+https://github.com/ashwinkrpi/somaari-common#subdirectory=python",

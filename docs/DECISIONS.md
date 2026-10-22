@@ -22,7 +22,7 @@ Running log of non-obvious design choices. Format: date — decision — reason.
   grammar; the cost is our own quote-removal code (`_Analysis.value`), which treats any node type it
   doesn't know as "computed at run time" (fails safe). Imported lazily; `security.warm()` runs on
   the worker pool at window start.
-- 2026-09-28 — `anthropic>=1.8,<2` (official SDK) for the Claude fallback. 1.x is built on httpx2 (already
+- 2026-09-28 — *(Superseded 2026-10-23, see below.)* `anthropic>=1.8,<2` (official SDK) for the Claude fallback. 1.x is built on httpx2 (already
   installed); new transitive deps: jiter (Rust, aarch64 wheel, 0.8 MB), docstring-parser, sniffio.
   Installed size 18 MB; `import anthropic` takes ~1.0 s on the Pi, so it is imported only inside
   `AnthropicClient._sdk()` — i.e. only when a request actually falls back to Claude.
@@ -30,6 +30,18 @@ Running log of non-obvious design choices. Format: date — decision — reason.
   as the Stage 8 prompt said. — httpx2 (Pydantic's maintained httpx fork, same API) is already
   pulled in by typesafe-sdk and anthropic 1.x; adding httpx would mean a second HTTP stack. No
   openai SDK: the OpenAI-compatible endpoint needs one POST and a small SSE parser.
+- 2026-10-23 — The Claude fallback calls the Messages API over httpx2 directly; the `anthropic`
+  SDK is no longer a dependency. — The app makes one request type (POST /v1/messages, plain for
+  proposals, streamed for answers), already done the same way for OpenRouter. Dropping the SDK
+  removes 19 MB of packages (anthropic, jiter, docstring-parser, sniffio) and the ~1 s import
+  (~26 MB RSS) on the first fallback. `anthropic-version` stays `2023-06-01`, the version SDK
+  1.x sent, so the request and response shapes are unchanged; moving to a newer API version is
+  a separate change. Errors map as before: HTTP status → `status_error`; an `error` event inside
+  a 200 stream maps its `error.type` to the documented status (`overloaded_error` → 529, …).
+  No retries, as before (`max_retries=0`). `install.sh` uninstalls those four packages from
+  existing venvs, each only if nothing installed still requires it. This drops the SDK's typed
+  responses; `parse_message` and `parse_sse_line` validate the few fields we read and treat
+  anything else as `invalid`, which moves the chain on.
 
 ## Config
 

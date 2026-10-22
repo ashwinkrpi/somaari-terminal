@@ -122,7 +122,8 @@ abandons the wait.
 Lazy-loaded modules, measured on their own: `typesafe_sdk` + `httpx2` +9 MB (on the first Jev
 call), `anthropic` +26 MB more (only when a Claude fallback happens; tested). The ~50 MB jump
 in the AI run is those SDKs plus pydantic models and TLS. The first request there fell back
-to Claude, which is why `anthropic` was loaded.
+to Claude, which is why `anthropic` was loaded. (2026-10-23: the `anthropic` SDK is gone; the
+Claude fallback now uses httpx2 like OpenRouter, so it adds no import. See docs/DECISIONS.md.)
 
 ### What grew without bound, and the fixes
 

@@ -84,6 +84,16 @@ else
     [[ "$DEV" == 1 ]] && target=".[dev]"
     step "Installing somaari-ai into the venv (pip install -e \"$target\")"
     (cd "$REPO_DIR" && "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check -e "$target")
+
+    # Packages older versions installed that the app no longer uses (pip never removes them).
+    # Each goes only if nothing installed still requires it; the order lets dependencies follow.
+    for pkg in anthropic jiter docstring-parser sniffio; do
+        info="$("$VENV/bin/python" -m pip show "$pkg" 2>/dev/null)" || continue
+        if grep -q '^Required-by: *$' <<<"$info"; then
+            step "Removing $pkg (no longer used)"
+            "$VENV/bin/python" -m pip uninstall --quiet --yes "$pkg"
+        fi
+    done
 fi
 
 # --- Slim PySide6 (opt-in) ---------------------------------------------------------------

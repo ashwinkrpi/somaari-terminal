@@ -18,7 +18,7 @@ from somaari_ai import __version__
 from somaari_ai.config import APP_NAME, AppConfig, ConfigError, app_paths, get_config
 
 # Reported as key_dependencies (distribution names).
-KEY_PACKAGES = ("PySide6-Essentials", "pydantic", "typesafe-sdk", "anthropic", "tree-sitter")
+KEY_PACKAGES = ("PySide6-Essentials", "pydantic", "typesafe-sdk", "httpx2", "tree-sitter")
 # Written by scripts/stamp_build.py (run by install.sh); git-ignored.
 BUILD_INFO = Path(__file__).with_name("_build_info.json")
 WIDTH = 80
