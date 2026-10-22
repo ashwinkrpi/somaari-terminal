@@ -69,7 +69,7 @@ You need a Raspberry Pi 5 (or any Debian-based Linux) with an X11 desktop, Pytho
 ```sh
 git clone https://github.com/ashwinkrpi/somaari-ai.git
 cd somaari-ai
-./install.sh            # --dev also installs pytest + ruff
+./install.sh            # --dev also installs pytest + ruff; --slim saves ~160 MB of disk
 ./run.sh                # or: XFCE menu → System → somaari-ai
 ```
 

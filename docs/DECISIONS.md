@@ -597,6 +597,21 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   `.venv` or the repo `.env`, and deletes only directories named `somaari-ai`.
 - 2026-09-29 — The window uses the same SVG via `QApplication.setWindowIcon` (Qt's SVG image plugin
   ships in PySide6-Essentials) so the panel/taskbar icon matches the menu.
+- 2026-10-23 — `install.sh --slim` (opt-in) deletes the PySide6 files the app never loads,
+  via `scripts/slim_qt.py`: 254 → 95 MB. — There is no smaller PySide6 wheel. Essentials still
+  ships Designer, Linguist, QML/Quick and build tools (`lupdate` alone is 45 MB). It uses a
+  fixed denylist, not a keep-list, so unknown files stay. Kept on purpose: QtTest (pytest-qt),
+  Svg (window icon), OpenGL/EGL/Wayland/XCB libs (platform plugins) and ICU (QtCore). Files are
+  moved aside first. Nothing is deleted unless (a) ldd shows no kept library or plugin newly
+  missing a dependency (the virtual-keyboard plugin's lib was already absent upstream, so only
+  new gaps count) and (b) an offscreen QApplication starts and renders an SVG. Otherwise the
+  files are put back. Opt-in, not default, because pip's RECORD no longer matches the files;
+  a `.venv/.somaari-slim` marker re-applies it after each pip run (not with `--skip-pip`, since
+  nothing was reinstalled). A test runs ldd over the real venv so a PySide6 upgrade that links
+  a kept file to a removed library fails CI.
+- 2026-10-23 — Not done: `PYDANTIC_DISABLE_PLUGINS=__all__` at startup. Measured at ~5 ms of ~400 ms
+  (pydantic imports `importlib.metadata` anyway; only the entry-point scan is skipped). Not worth
+  setting an env var that would then have to be kept away from the user's commands.
 
 ## Performance (Stage 12)
 

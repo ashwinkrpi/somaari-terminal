@@ -68,7 +68,7 @@ For how it works inside, privacy, the security model and development, see the [R
 ```sh
 git clone https://github.com/ashwinkrpi/somaari-ai.git
 cd somaari-ai
-./install.sh            # --dev also installs pytest + ruff
+./install.sh            # --dev also installs pytest + ruff; --slim saves ~160 MB of disk
 ./run.sh                # or: XFCE menu → System → somaari-ai
 ```
 
@@ -88,6 +88,11 @@ It's safe to re-run and never uses sudo. Nothing is installed system-wide.
   keys are empty. It shows key names only.
 - Writes the menu entry `~/.local/share/applications/somaari-ai.desktop` (System / Utility),
   pointing at this checkout's `run.sh`.
+- With `--slim`: deletes the ~160 MB of PySide6 the app never loads (Qt Designer, Linguist, QML
+  and Quick, headers, translations), bringing `.venv` from ~356 MB to ~196 MB. It checks that Qt
+  still starts first and puts everything back if not. It's remembered: later `./install.sh`
+  runs remove the files again after pip. To undo, delete `.venv/.somaari-slim` and run
+  `.venv/bin/pip install --force-reinstall --no-deps PySide6-Essentials`.
 
 ### Updating
 

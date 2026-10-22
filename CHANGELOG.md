@@ -128,3 +128,4 @@
 - [2026-10-19] Jev requests are redacted like generator requests — the request text went to Jev unmasked
 - [2026-10-19] Webhook URLs (Cloudflare deploy hooks, Slack, Discord, n8n, …) and signed-URL signatures are masked in logs, history and AI context — their tokens are often UUIDs, which redaction skipped
 - [2026-10-19] Up/Down recall and the History panel show the login shell's own history file (zsh, bash, fish, tcsh; ksh/mksh read-only), re-read when it changes; commands run here are appended to it in the shell's format, redacted, and ` cmd` (leading space) is not saved — a line deleted from ~/.zsh_history stayed in somaari-ai's separate history/commands copy
+- [2026-10-23] `install.sh --slim` removes ~160 MB of PySide6 the app never loads (Designer, QML/Quick, Linguist, headers); checked with ldd + an offscreen Qt start, rolled back on failure — .venv was 356 MB on a Pi with little free storage

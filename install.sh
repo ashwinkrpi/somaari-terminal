@@ -5,19 +5,23 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: ./install.sh [--dev] [--skip-pip]
+Usage: ./install.sh [--dev] [--skip-pip] [--slim]
 
   --dev        also install test/lint tools (pytest, pytest-qt, ruff)
   --skip-pip   reuse the packages already in .venv (re-runs only the setup steps)
+  --slim       remove the ~150 MB of PySide6 the app never loads (Designer, QML, tools);
+               remembered, so later runs re-apply it after pip
 EOF
 }
 
 DEV=0
 SKIP_PIP=0
+SLIM=0
 for arg in "$@"; do
     case "$arg" in
         --dev) DEV=1 ;;
         --skip-pip) SKIP_PIP=1 ;;
+        --slim) SLIM=1 ;;
         -h | --help) usage; exit 0 ;;
         *) echo "install.sh: unknown option: $arg" >&2; usage >&2; exit 2 ;;
     esac
@@ -80,6 +84,18 @@ else
     [[ "$DEV" == 1 ]] && target=".[dev]"
     step "Installing somaari-ai into the venv (pip install -e \"$target\")"
     (cd "$REPO_DIR" && "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check -e "$target")
+fi
+
+# --- Slim PySide6 (opt-in) ---------------------------------------------------------------
+# The marker makes it stick: a pip upgrade of PySide6 brings the files back, so every later run
+# that runs pip removes them again. scripts/slim_qt.py puts everything back if Qt would no
+# longer start.
+SLIM_MARKER="$VENV/.somaari-slim"
+[[ "$SLIM" == 1 ]] && touch "$SLIM_MARKER"
+if [[ "$SLIM" == 1 || (-e "$SLIM_MARKER" && "$SKIP_PIP" == 0) ]]; then
+    step "Removing unused PySide6 files (--slim)"
+    "$VENV/bin/python" "$REPO_DIR/scripts/slim_qt.py" ||
+        note "PySide6 was left as installed (see the slim_qt message above)"
 fi
 
 # --- Build info (About: commit and date) -------------------------------------------------
