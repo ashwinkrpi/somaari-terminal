@@ -6,12 +6,17 @@ body:
     attributes:
       value: |
         Thanks for the report. Never paste API keys or the contents of your `.env` file.
-  - type: input
-    id: version
+  - type: textarea
+    id: debug-info
     attributes:
-      label: somaari-ai version
-      description: Output of `somaari-ai --version`.
-      placeholder: somaari-ai 1.0.5
+      label: Debug info
+      description: Run `somaari-ai --about --copy` (or type `about copy` in the app) and paste the copied block. It includes the version, Pi model and OS, and its folder paths show your username.
+      render: text
+      placeholder: |
+        [somaari debug info]
+        app_name: somaari-ai
+        app_version: 1.0.20
+        ...
     validations:
       required: true
   - type: input
