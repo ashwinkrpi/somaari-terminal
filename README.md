@@ -102,23 +102,7 @@ Everything else, from launching apps and `sudo` to History, Favourites and the S
 
 ## 🧠 How it works
 
-```mermaid
-flowchart LR
-    A[You type] --> B{Builtin?}
-    B -- yes --> B1[cd · export · history …]
-    B -- no --> C{Detector:<br/>URL · path · search<br/>app · shell}
-    C -- match --> C1[Run / open locally]
-    C -- no match --> D[Jev: intent +<br/>destructive risk]
-    D -- open_* --> E[Pick from real<br/>candidates]
-    D -- shell_request --> F[Generator:<br/>OpenRouter → Claude → Ollama]
-    D -- ask_ai --> G[Streamed answer]
-    D -- unsure --> H[Chooser]
-    F --> S{security.validate}
-    C1 -. shell .-> S
-    S -- allow --> X[PTY executor]
-    S -- confirm --> Y[Dialog]
-    S -- block --> Z[Never runs]
-```
+<img src="assets/architecture.svg" alt="A typed line is checked for a builtin, then by the detector, which runs or opens matches locally. Anything else goes to Jev: open picks from real candidates, ask_ai streams an answer, unsure shows a chooser, and shell_request goes to the generator. Generated and local shell commands pass security.validate: allow runs in the PTY executor, confirm shows a dialog, block never runs." width="640">
 
 Full walkthroughs: [docs/WORKFLOW.md](docs/WORKFLOW.md) (component flows) ·
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (design and rules) ·

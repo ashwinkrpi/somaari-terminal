@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 750" width="640" height="750" role="img" aria-labelledby="title desc">
+  <title id="title">How somaari-ai handles a typed line</title>
+  <desc id="desc">A typed line is checked for a builtin, then by the detector, which runs or opens matches locally. Anything else goes to Jev, which picks an intent and a destructive risk: open picks from real candidates, ask_ai streams an answer, unsure shows a chooser, and shell_request goes to the generator. Generated commands and local shell commands pass through security.validate: allow runs in the PTY executor, confirm shows a dialog, and block never runs.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#abb2bf"/>
+    </marker>
+    <style>
+      text { font-family: "DejaVu Sans", "Segoe UI", Helvetica, Arial, sans-serif; text-anchor: middle; }
+      .box { fill: #21252b; stroke: #3a404b; stroke-width: 2; }
+      .start { fill: #16181d; stroke: #61afef; stroke-width: 2; }
+      .gate { fill: #16181d; stroke: #e5c07b; stroke-width: 2; }
+      .ok { fill: #16181d; stroke: #98c379; stroke-width: 2; }
+      .stop { fill: #16181d; stroke: #e06c75; stroke-width: 2; }
+      .name { fill: #ffffff; font-size: 19px; font-weight: 600; }
+      .sub { fill: #d7dae0; font-size: 15px; }
+      .small { fill: #ffffff; font-size: 14px; }
+      .label { fill: #abb2bf; font-size: 14px; text-anchor: start; }
+      .flow { fill: none; stroke: #abb2bf; stroke-width: 2; marker-end: url(#arrow); }
+      .dashed { stroke-dasharray: 6 5; }
+    </style>
+  </defs>
+
+  <rect width="640" height="750" rx="16" fill="#16181d"/>
+
+  <!-- Flows -->
+  <path class="flow" d="M185 68 V106"/>
+  <path class="flow" d="M340 132 H398"/>
+  <path class="flow" d="M185 156 V194"/>
+  <path class="flow" d="M340 236 H398"/>
+  <path class="flow" d="M185 276 V314"/>
+  <path class="flow" d="M85 380 V438"/>
+  <path class="flow" d="M205 380 V438"/>
+  <path class="flow" d="M325 380 V438"/>
+  <path class="flow" d="M475 380 V438"/>
+  <path class="flow" d="M475 528 V566"/>
+  <path class="flow dashed" d="M590 260 V566"/>
+  <path class="flow" d="M121 616 V674"/>
+  <path class="flow" d="M320 616 V674"/>
+  <path class="flow" d="M518 616 V674"/>
+
+  <!-- Flow labels -->
+  <text class="label" x="356" y="124">yes</text>
+  <text class="label" x="197" y="180">no</text>
+  <text class="label" x="348" y="228">match</text>
+  <text class="label" x="197" y="300">no match</text>
+  <text class="label" x="97" y="414">open_*</text>
+  <text class="label" x="217" y="414">ask_ai</text>
+  <text class="label" x="337" y="414">unsure</text>
+  <text class="label" x="487" y="414">shell_request</text>
+  <text class="label" x="600" y="300" transform="rotate(90 600 300)">shell</text>
+  <text class="label" x="133" y="650">allow</text>
+  <text class="label" x="332" y="650">confirm</text>
+  <text class="label" x="530" y="650">block</text>
+
+  <!-- Local path -->
+  <rect class="start" x="30" y="20" width="310" height="48" rx="10"/>
+  <text class="name" x="185" y="51">You type</text>
+
+  <rect class="gate" x="30" y="108" width="310" height="48" rx="10"/>
+  <text class="name" x="185" y="139">Builtin?</text>
+
+  <rect class="box" x="400" y="108" width="210" height="48" rx="10"/>
+  <text class="sub" x="505" y="137">cd · export · history …</text>
+
+  <rect class="gate" x="30" y="196" width="310" height="80" rx="10"/>
+  <text class="name" x="185" y="222">Detector</text>
+  <text class="sub" x="185" y="245">URL · path · search</text>
+  <text class="sub" x="185" y="265">app · shell</text>
+
+  <rect class="box" x="400" y="212" width="210" height="48" rx="10"/>
+  <text class="sub" x="505" y="241">Run / open locally</text>
+
+  <!-- AI path -->
+  <rect class="box" x="30" y="316" width="530" height="64" rx="10"/>
+  <text class="name" x="295" y="341">Jev</text>
+  <text class="sub" x="295" y="364">intent + destructive risk</text>
+
+  <rect class="box" x="30" y="440" width="110" height="88" rx="10"/>
+  <text class="small" x="85" y="478">Pick from real</text>
+  <text class="small" x="85" y="498">candidates</text>
+
+  <rect class="box" x="150" y="440" width="110" height="88" rx="10"/>
+  <text class="small" x="205" y="478">Streamed</text>
+  <text class="small" x="205" y="498">answer</text>
+
+  <rect class="box" x="270" y="440" width="110" height="88" rx="10"/>
+  <text class="small" x="325" y="489">Chooser</text>
+
+  <rect class="box" x="390" y="440" width="170" height="88" rx="10"/>
+  <text class="name" x="475" y="467">Generator</text>
+  <text class="sub" x="475" y="490">OpenRouter</text>
+  <text class="sub" x="475" y="511">→ Claude → Ollama</text>
+
+  <!-- Safety gate -->
+  <rect class="gate" x="30" y="568" width="580" height="48" rx="10"/>
+  <text class="name" x="320" y="599">security.validate</text>
+
+  <rect class="ok" x="30" y="676" width="183" height="54" rx="10"/>
+  <text class="name" x="121" y="710">PTY executor</text>
+
+  <rect class="gate" x="228" y="676" width="183" height="54" rx="10"/>
+  <text class="name" x="320" y="710">Dialog</text>
+
+  <rect class="stop" x="426" y="676" width="184" height="54" rx="10"/>
+  <text class="name" x="518" y="710">Never runs</text>
+</svg>

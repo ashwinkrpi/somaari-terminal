@@ -131,3 +131,4 @@
 - [2026-10-23] `install.sh --slim` removes ~160 MB of PySide6 the app never loads (Designer, QML/Quick, Linguist, headers); checked with ldd + an offscreen Qt start, rolled back on failure — .venv was 356 MB on a Pi with little free storage
 - [2026-10-23] Claude fallback calls the Messages API over httpx2; the anthropic SDK and its jiter, docstring-parser and sniffio dependencies are removed (install.sh uninstalls them from existing venvs) — 19 MB less on disk and no ~1 s / ~26 MB import on the first fallback
 - [2026-11-01] Bug report template asks for the `somaari-ai --about --copy` debug block instead of `--version` — one paste gives version, Pi model and OS
+- [2026-11-02] README architecture diagram is an SVG (assets/architecture.svg) instead of Mermaid — the GitHub mobile app shows Mermaid blocks as raw source
