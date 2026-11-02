@@ -73,9 +73,9 @@ def test_dependabot_never_proposes_pyside6_past_the_glibc_cap():
     assert rules["pyside6-essentials"] == [">=6.9"]
 
 
-def test_bug_report_asks_for_pi_os_and_version():
+def test_bug_report_asks_for_pi_os_and_debug_info():
     ids = {item.get("id") for item in _load(GH / "ISSUE_TEMPLATE/bug_report.yml")["body"]}
-    assert {"version", "pi-model", "os"} <= ids
+    assert {"debug-info", "pi-model", "os"} <= ids
 
 
 def test_pages_deploys_site_with_minimal_permissions():

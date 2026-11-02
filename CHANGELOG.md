@@ -132,3 +132,4 @@
 - [2026-10-23] Claude fallback calls the Messages API over httpx2; the anthropic SDK and its jiter, docstring-parser and sniffio dependencies are removed (install.sh uninstalls them from existing venvs) — 19 MB less on disk and no ~1 s / ~26 MB import on the first fallback
 - [2026-11-01] Bug report template asks for the `somaari-ai --about --copy` debug block instead of `--version` — one paste gives version, Pi model and OS
 - [2026-11-02] README architecture diagram is an SVG (assets/architecture.svg) instead of Mermaid — the GitHub mobile app shows Mermaid blocks as raw source
+- [2026-11-02] Bug report template test expects `debug-info` instead of `version` — the template changed and the test still looked for the old field
