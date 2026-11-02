@@ -15,7 +15,7 @@ without passing a local safety policy.
 [![Raspberry Pi 5](https://img.shields.io/badge/Raspberry%20Pi-5-C51A4A?logo=raspberrypi&logoColor=white)](https://www.raspberrypi.com/products/raspberry-pi-5/)
 [![Platform](https://img.shields.io/badge/platform-Linux%20·%20X11%20·%20XFCE-555?logo=linux&logoColor=white)](#-install)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
-[![Version](https://img.shields.io/badge/version-1.0.22-61afef)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.23-61afef)](CHANGELOG.md)
 
 [Features](#-features) ·
 [Install](#-install) ·
