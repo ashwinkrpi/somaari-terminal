@@ -16,11 +16,11 @@ from generator_fakes import fake_generator
 from jev_fakes import FakeClassifier, decision
 from PySide6.QtCore import Qt
 
-from somaari_ai import security
-from somaari_ai.config import AppConfig
-from somaari_ai.gui import main_window as main_window_mod
-from somaari_ai.gui.main_window import MainWindow, RunState
-from somaari_ai.openers import AppRegistry
+from somaari_terminal import security
+from somaari_terminal.config import AppConfig
+from somaari_terminal.gui import main_window as main_window_mod
+from somaari_terminal.gui.main_window import MainWindow, RunState
+from somaari_terminal.openers import AppRegistry
 
 # Programs the acceptance machine "has" (Firefox is added per test when it matters).
 INSTALLED = {"htop", "sudo", "git", "docker", "code", "xdg-open", "gio", "xfce4-terminal"}

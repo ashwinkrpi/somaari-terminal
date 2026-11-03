@@ -9,9 +9,9 @@ import httpx2
 import pytest
 from generator_fakes import ANTHROPIC_KEY, Recorder, proposal_json
 
-from somaari_ai.ai.anthropic_client import AnthropicClient
-from somaari_ai.ai.generator import COMMAND_SCHEMA, ProviderError
-from somaari_ai.config import AppConfig
+from somaari_terminal.ai.anthropic_client import AnthropicClient
+from somaari_terminal.ai.generator import COMMAND_SCHEMA, ProviderError
+from somaari_terminal.config import AppConfig
 
 SNAPSHOT = "claude-haiku-4-5-20251001"
 

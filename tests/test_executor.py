@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from somaari_ai import executor
-from somaari_ai.executor import (
+from somaari_terminal import executor
+from somaari_terminal.executor import (
     CommandRunner,
     ExecResult,
     ExecutorError,
@@ -21,7 +21,7 @@ from somaari_ai.executor import (
     resolve_shell,
     terminal_argv,
 )
-from somaari_ai.session import Session
+from somaari_terminal.session import Session
 
 PY = sys.executable
 

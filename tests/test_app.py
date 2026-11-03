@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QApplication
 
-from somaari_ai import app
-from somaari_ai.gui.main_window import MainWindow
+from somaari_terminal import app
+from somaari_terminal.gui.main_window import MainWindow
 
 
 def test_run_without_display_exits_1(monkeypatch, capsys):
@@ -32,13 +32,13 @@ def test_run_shows_main_window(qtbot, monkeypatch, isolated_home):
     assert not QApplication.windowIcon().isNull()
     for w in windows:
         w.close()
-    assert (isolated_home / ".local" / "share" / "somaari-ai" / "logs").is_dir()
+    assert (isolated_home / ".local" / "share" / "somaari-terminal" / "logs").is_dir()
 
 
 def test_profile_logs_startup_phases(qtbot, monkeypatch, isolated_home):
     import io
 
-    from somaari_ai import profiling
+    from somaari_terminal import profiling
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setattr(app.signal, "signal", lambda *a: None)

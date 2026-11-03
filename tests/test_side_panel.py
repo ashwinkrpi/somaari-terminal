@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 from PySide6.QtCore import Qt
 
-from somaari_ai.favourites import Favourites
-from somaari_ai.gui.side_panel import COMMAND, NO_STAR, STAR, SidePanel, recent_unique
+from somaari_terminal.favourites import Favourites
+from somaari_terminal.gui.side_panel import COMMAND, NO_STAR, STAR, SidePanel, recent_unique
 
 SECRET = "export OPENROUTER_API_KEY=sk-or-v1-abcdefabcdefabcdefabcdef"
 

@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from somaari_ai import candidates as cands
-from somaari_ai.config import AppConfig
-from somaari_ai.openers import AppRegistry
+from somaari_terminal import candidates as cands
+from somaari_terminal.config import AppConfig
+from somaari_terminal.openers import AppRegistry
 
 NOW = datetime(2026, 9, 28, 15, 0).timestamp()
 DAY = 86400

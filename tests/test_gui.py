@@ -21,11 +21,11 @@ from PySide6.QtGui import (
     QTextCursor,
 )
 
-from somaari_ai.ai.jev_client import JevBadResponse, JevOffline
-from somaari_ai.config import AppConfig, get_config
-from somaari_ai.gui import main_window as main_window_mod
-from somaari_ai.gui.main_window import AiStatus, MainWindow, RunState
-from somaari_ai.gui.terminal_view import OutputKind, format_prompt, resolve_font
+from somaari_terminal.ai.jev_client import JevBadResponse, JevOffline
+from somaari_terminal.config import AppConfig, get_config
+from somaari_terminal.gui import main_window as main_window_mod
+from somaari_terminal.gui.main_window import AiStatus, MainWindow, RunState
+from somaari_terminal.gui.terminal_view import OutputKind, format_prompt, resolve_font
 
 CTRL = Qt.KeyboardModifier.ControlModifier
 CTRL_SHIFT = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
@@ -79,7 +79,7 @@ def run_command(qtbot, win, text, timeout=5000):
 
 def test_window_opens_idle(window):
     assert window.isVisible()
-    assert window.windowTitle() == "somaari-ai"
+    assert window.windowTitle() == "somaari-terminal"
     assert window.status_label.text() == "Idle"
     assert window.ai_label.text() == "AI: Jev offline"
     assert not window.stop_button.isEnabled()
@@ -306,7 +306,7 @@ def test_about_builtin_shows_block_and_copies_debug_info(qtbot, window):
     clipboard = QGuiApplication.clipboard()
     clipboard.setText("")
     type_command(qtbot, window, "about copy")
-    assert clipboard.text().startswith("[somaari debug info]\napp_name: somaari-ai\n")
+    assert clipboard.text().startswith("[somaari debug info]\napp_name: somaari-terminal\n")
     assert "Debug info copied to the clipboard." in window.output.toPlainText()
     clipboard.setText("")
 
@@ -324,7 +324,7 @@ def test_about_button_and_f1_run_like_typed_commands(qtbot, window):
     window.output.clear()
     qtbot.keyClick(window.input, Qt.Key.Key_F1)
     text = window.output.toPlainText()
-    assert "somaari-ai builtins:" in text and "`about`" in text
+    assert "somaari-terminal builtins:" in text and "`about`" in text
     assert window.input.history[-2:] == ["about", "help"]  # same path as typing them
 
 
@@ -767,7 +767,7 @@ def test_jev_shell_request_goes_to_the_generator(qtbot, window, jev, gen, launch
 def test_jev_help(qtbot, window, jev):
     jev.result = decision("help", 0.9)
     text = route(qtbot, window, "what can you do?")
-    assert "somaari-ai builtins:" in text
+    assert "somaari-terminal builtins:" in text
 
 
 def test_jev_medium_confidence_shows_chooser(qtbot, window, jev, launches):
@@ -1174,7 +1174,7 @@ SECRET = "sk-or-v1-" + "Qw3" * 12
 
 
 def history_dir(home: Path) -> Path:
-    return home / ".local" / "share" / "somaari-ai" / "history"
+    return home / ".local" / "share" / "somaari-terminal" / "history"
 
 
 def test_three_turn_conversation(qtbot, window, jev, gen, launches, isolated_home, fake_installed):
@@ -1310,7 +1310,7 @@ def test_history_saving_can_be_off(qtbot, isolated_home, monkeypatch):
     win.close()
     assert not (isolated_home / ".bash_history").exists()
     assert win.input.history == ["pwd", "help"]  # recall still works in the session
-    assert win.panel.history_commands() == ["pwd"]  # `help` is somaari-ai's, not the shell's
+    assert win.panel.history_commands() == ["pwd"]  # `help` is somaari-terminal's, not the shell's
 
 
 def test_text_with_a_secret_never_goes_to_ai(qtbot, window, jev, gen):
@@ -1488,7 +1488,7 @@ def color_of_line(win, text):
 
 
 def test_error_messages_and_colours(qtbot, window, jev):
-    from somaari_ai.gui.terminal_view import THEMES
+    from somaari_terminal.gui.terminal_view import THEMES
 
     theme = THEMES["dark"]
     jev.result = JevOffline("down")
@@ -1504,7 +1504,7 @@ def test_error_messages_and_colours(qtbot, window, jev):
 
 
 def test_bad_proposal_red_and_no_generator_amber_with_chooser(qtbot, window, jev, gen):
-    from somaari_ai.gui.terminal_view import THEMES
+    from somaari_terminal.gui.terminal_view import THEMES
 
     theme = THEMES["dark"]
     jev.result = decision("shell_request", 0.95)
@@ -1623,7 +1623,7 @@ def test_settings_saved_apply_now(qtbot, window):
     dialog.timestamps.setChecked(True)
     dialog.save()
     assert window._config.ui.timestamps
-    assert "settings saved to ~/.config/somaari-ai/config.yaml" in window.output.toPlainText()
+    assert "settings saved to ~/.config/somaari-terminal/config.yaml" in window.output.toPlainText()
     run_command(qtbot, window, "pwd")
     assert "] " + window.prompt_label.text() + " pwd" in window.output.toPlainText()
     # Reopening shows the saved state.
@@ -1664,7 +1664,9 @@ def test_tab_result_dropped_if_input_changed(qtbot, window, isolated_home):
     (isolated_home / "zebra-notes.txt").write_text("x")
     window.input.setText("cat zeb")
     window._on_completion(
-        __import__("somaari_ai.completion", fromlist=["Completion"]).Completion("cat zebra ", 10),
+        __import__("somaari_terminal.completion", fromlist=["Completion"]).Completion(
+            "cat zebra ", 10
+        ),
         "cat ze",
         6,
     )
@@ -1675,7 +1677,7 @@ def test_tab_result_dropped_if_input_changed(qtbot, window, isolated_home):
 
 
 def test_recall_is_capped_in_memory(qtbot):
-    from somaari_ai.gui.terminal_view import CommandInput
+    from somaari_terminal.gui.terminal_view import CommandInput
 
     box = CommandInput()
     qtbot.addWidget(box)
@@ -1700,7 +1702,7 @@ def test_window_uses_max_commands_for_recall(qtbot, isolated_home):
 def profile_out():
     import io
 
-    from somaari_ai import profiling
+    from somaari_terminal import profiling
 
     buf = io.StringIO()
     profiling.enable(buf)
@@ -1769,7 +1771,7 @@ def test_stop_ends_an_ai_timing(qtbot, window, jev, profile_out):
 
 
 def favourites_file(home):
-    return home / ".local" / "share" / "somaari-ai" / "favourites.json"
+    return home / ".local" / "share" / "somaari-terminal" / "favourites.json"
 
 
 def add_favourite(window, command):
@@ -1845,7 +1847,7 @@ def test_favourites_are_saved_off_the_gui_thread(qtbot, window, isolated_home):
 
 
 def test_ctrl_b_toggles_and_remembers_the_panel(qtbot, window, isolated_home):
-    config_file = isolated_home / ".config" / "somaari-ai" / "config.yaml"
+    config_file = isolated_home / ".config" / "somaari-terminal" / "config.yaml"
     qtbot.keyClick(window.input, Qt.Key.Key_B, CTRL)
     assert window.panel.isHidden() and not window.panel_button.isChecked()
     qtbot.waitUntil(lambda: config_file.exists() and "side_panel" in config_file.read_text())

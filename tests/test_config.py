@@ -3,21 +3,22 @@ from pathlib import Path
 import pytest
 import yaml
 
-from somaari_ai.config import (
+from somaari_terminal.config import (
     DEFAULT_CONFIG_PATH,
     AppConfig,
     ConfigError,
     app_paths,
     get_config,
     load_config,
+    migrate_legacy_dirs,
 )
 
 
 def test_paths_follow_xdg_and_stay_in_tmp(isolated_home):
     p = app_paths()
-    assert p.config_dir == isolated_home / ".config" / "somaari-ai"
+    assert p.config_dir == isolated_home / ".config" / "somaari-terminal"
     assert p.config_file == p.config_dir / "config.yaml"
-    assert p.data_dir == isolated_home / ".local" / "share" / "somaari-ai"
+    assert p.data_dir == isolated_home / ".local" / "share" / "somaari-terminal"
     assert p.log_dir == p.data_dir / "logs"
     assert p.history_dir == p.data_dir / "history"
 
@@ -132,7 +133,7 @@ def test_get_config_is_cached_and_reloadable(user_config_file):
 
 
 def test_only_config_module_reads_yaml():
-    src = Path(__file__).resolve().parents[1] / "src" / "somaari_ai"
+    src = Path(__file__).resolve().parents[1] / "src" / "somaari_terminal"
     offenders = [
         p.name
         for p in src.rglob("*.py")
@@ -163,3 +164,67 @@ def test_candidates_defaults_and_bookmark_names(user_config_file):
     assert cfg.privacy.share_filenames is True and cfg.privacy.share_paths is False
     user_config_file.write_text("candidates:\n  bookmarks: {'My  Projects': ~/code}\n")
     assert load_config().candidates.bookmarks == {"my projects": "~/code"}
+
+
+def _legacy(home: Path) -> tuple[Path, Path, Path, Path]:
+    config, data = home / ".config", home / ".local" / "share"
+    return (
+        config / "somaari-ai",
+        data / "somaari-ai",
+        config / "somaari-terminal",
+        data / "somaari-terminal",
+    )
+
+
+def test_migrate_moves_both_old_folders(isolated_home):
+    old_config, old_data, new_config, new_data = _legacy(isolated_home)
+    old_config.mkdir(parents=True)
+    (old_config / "config.yaml").write_text("ui:\n  font_size: 14\n")
+    (old_data / "history").mkdir(parents=True)
+
+    notes = migrate_legacy_dirs()
+
+    assert not old_config.exists() and not old_data.exists()
+    assert (new_config / "config.yaml").read_text() == "ui:\n  font_size: 14\n"
+    assert (new_data / "history").is_dir()
+    assert len(notes) == 2 and all(n.startswith("moved ") for n in notes)
+    assert migrate_legacy_dirs() == []  # nothing left to do on the next start
+
+
+def test_migrate_handles_each_folder_on_its_own(isolated_home):
+    old_config, old_data, new_config, new_data = _legacy(isolated_home)
+    old_config.mkdir(parents=True)
+    assert len(migrate_legacy_dirs()) == 1
+    assert new_config.is_dir() and not new_data.exists() and not old_data.exists()
+
+
+def test_migrate_keeps_new_folder_when_both_exist(isolated_home):
+    old_config, _, new_config, _ = _legacy(isolated_home)
+    old_config.mkdir(parents=True)
+    (old_config / "config.yaml").write_text("old\n")
+    new_config.mkdir(parents=True)
+    (new_config / "config.yaml").write_text("new\n")
+
+    notes = migrate_legacy_dirs()
+
+    assert (new_config / "config.yaml").read_text() == "new\n"
+    assert (old_config / "config.yaml").read_text() == "old\n"  # not merged, not deleted
+    assert len(notes) == 1 and str(old_config) in notes[0] and notes[0].startswith("both ")
+
+
+def test_migrate_reports_a_failed_move(isolated_home, monkeypatch):
+    old_config, _, new_config, _ = _legacy(isolated_home)
+    old_config.mkdir(parents=True)
+
+    def refuse(self, target):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(Path, "rename", refuse)
+    notes = migrate_legacy_dirs()
+    assert len(notes) == 1 and notes[0].startswith("could not move") and old_config.is_dir()
+    assert not new_config.exists()
+
+
+def test_migrate_with_no_old_folders_does_nothing(isolated_home):
+    assert migrate_legacy_dirs() == []
+    assert not (isolated_home / ".config" / "somaari-terminal").exists()

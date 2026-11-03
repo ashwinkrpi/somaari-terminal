@@ -6,7 +6,7 @@ import httpx2
 import pytest
 from jev_fakes import TEST_KEY, Recorder, api_body, target_body
 
-from somaari_ai.ai.jev_client import (
+from somaari_terminal.ai.jev_client import (
     JevAuthError,
     JevBadResponse,
     JevClient,
@@ -16,8 +16,8 @@ from somaari_ai.ai.jev_client import (
     JevUnavailable,
     jev_available,
 )
-from somaari_ai.ai.jev_questions import JEV_INTENTS
-from somaari_ai.config import AppConfig
+from somaari_terminal.ai.jev_questions import JEV_INTENTS
+from somaari_terminal.config import AppConfig
 
 STATE = {"request": "find Raspberry Pi Python tutorials"}
 
@@ -233,7 +233,7 @@ def test_resolve_target_errors_map(cfg, with_key):
 
 
 def test_target_questions_validate_ids():
-    from somaari_ai.ai.jev_questions import build_target_questions
+    from somaari_terminal.ai.jev_questions import build_target_questions
 
     with pytest.raises(ValueError):
         build_target_questions([])

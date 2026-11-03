@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from somaari_ai.models import Intent, RouteDecision
+from somaari_terminal.models import Intent, RouteDecision
 
 
 @pytest.mark.parametrize(

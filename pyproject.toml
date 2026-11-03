@@ -4,8 +4,8 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "somaari-ai"
-# Single version source: src/somaari_ai/__init__.py (__version__); scripts/ship.py bumps it
+name = "somaari-terminal"
+# Single version source: src/somaari_terminal/__init__.py (__version__); scripts/ship.py bumps it
 dynamic = ["version"]
 description = "Smart terminal for Raspberry Pi 5: shell, openers and AI-assisted commands"
 readme = "README.md"
@@ -40,10 +40,10 @@ dev = [
 ]
 
 [project.scripts]
-somaari-ai = "somaari_ai.__main__:main"
+somaari-terminal = "somaari_terminal.__main__:main"
 
 [tool.setuptools.dynamic]
-version = { attr = "somaari_ai.__version__" }
+version = { attr = "somaari_terminal.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

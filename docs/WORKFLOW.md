@@ -1,4 +1,4 @@
-# somaari-ai — Component workflows
+# somaari-terminal — Component workflows
 
 How a typed line moves through the app, component by component. This is the "what calls what"
 companion to [ARCHITECTURE.md](ARCHITECTURE.md), which covers the rules and the reasons behind them.
@@ -63,10 +63,10 @@ sequenceDiagram
     participant M as __main__
     participant A as app.run()
     participant W as MainWindow
-    U->>M: somaari-ai [--profile | --check]
+    U->>M: somaari-terminal [--profile | --check]
     M->>A: run()
     A->>A: has_display()? else exit 1 (hint: DISPLAY=:0)
-    A->>A: get_config() (default.yaml + ~/.config/somaari-ai/config.yaml); ConfigError → exit 2
+    A->>A: get_config() (default.yaml + ~/.config/somaari-terminal/config.yaml); ConfigError → exit 2
     A->>A: setup_logging + setup_decision_log (redacted JSONL)
     A->>A: envfile.load_api_keys() (only the 3 known keys)
     A->>W: import Qt + MainWindow, build, show()

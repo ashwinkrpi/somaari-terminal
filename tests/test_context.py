@@ -3,12 +3,12 @@ from pathlib import Path
 
 from jev_fakes import TEST_KEY, FakeClassifier, decision, target
 
-from somaari_ai import context, router
-from somaari_ai.builtins import run_builtin
-from somaari_ai.config import AppConfig
-from somaari_ai.history import OutputSummarizer, TurnHistory, new_turn
-from somaari_ai.openers import AppRegistry
-from somaari_ai.session import Session
+from somaari_terminal import context, router
+from somaari_terminal.builtins import run_builtin
+from somaari_terminal.config import AppConfig
+from somaari_terminal.history import OutputSummarizer, TurnHistory, new_turn
+from somaari_terminal.openers import AppRegistry
+from somaari_terminal.session import Session
 
 
 def registry(installed: set[str], aliases: dict[str, str] | None = None) -> AppRegistry:
@@ -19,7 +19,7 @@ def registry(installed: set[str], aliases: dict[str, str] | None = None) -> AppR
 
 
 def test_state_has_small_named_fields(isolated_home):
-    cwd = isolated_home / "code" / "somaari-ai"
+    cwd = isolated_home / "code" / "somaari-terminal"
     state = context.build_jev_state(
         "  open the README ", cwd, {"XDG_CURRENT_DESKTOP": "XFCE"}, AppConfig(), registry({"code"})
     )
@@ -27,7 +27,7 @@ def test_state_has_small_named_fields(isolated_home):
     assert state["request"] == "open the README"
     assert state["system"]["desktop"] == "XFCE"
     assert state["system"]["os"]
-    assert state["current_folder"] == "somaari-ai"
+    assert state["current_folder"] == "somaari-terminal"
     assert state["installed_apps"] == ["vs code"]
 
 

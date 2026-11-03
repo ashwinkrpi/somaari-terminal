@@ -8,9 +8,9 @@ import httpx2
 import pytest
 from generator_fakes import Recorder, never_called, proposal_json
 
-from somaari_ai.ai.generator import COMMAND_SCHEMA, ProviderError
-from somaari_ai.ai.ollama_client import PROBE_CACHE_S, OllamaClient
-from somaari_ai.config import AppConfig
+from somaari_terminal.ai.generator import COMMAND_SCHEMA, ProviderError
+from somaari_terminal.ai.ollama_client import PROBE_CACHE_S, OllamaClient
+from somaari_terminal.config import AppConfig
 
 ENABLED = AppConfig.model_validate({"ollama": {"enabled": True}})
 

@@ -7,8 +7,8 @@ import threading
 
 import pytest
 
-from somaari_ai.gui.terminal_view import OutputKind
-from somaari_ai.gui.worker import Worker, WorkerPool
+from somaari_terminal.gui.terminal_view import OutputKind
+from somaari_terminal.gui.worker import Worker, WorkerPool
 
 
 @pytest.fixture

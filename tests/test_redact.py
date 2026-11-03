@@ -1,6 +1,6 @@
 import pytest
 
-from somaari_ai.redact import MASK, has_secret, redact_text
+from somaari_terminal.redact import MASK, has_secret, redact_text
 
 # All "secrets" below are fake, shaped like the real formats.
 RANDOM_KEY = "Q7vX2mK9pL4rT8wZ3nB6cF1hJ5sD0gYa"
@@ -125,7 +125,7 @@ def test_idempotent():
     "text",
     [
         "",
-        "ls -la /home/pi/code/ai-projects/somaari-ai/src/somaari_ai",
+        "ls -la /home/pi/code/ai-projects/somaari-terminal/src/somaari_terminal",
         "/usr/share/ollama/.ollama/models/manifests/registry.ollama.ai",
         "cd ~/Documents/Projects/MyVeryLongProjectDirectoryName2024",
         "mkdir -p build/output && cp -pr src dst",

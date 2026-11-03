@@ -8,15 +8,15 @@ import shlex
 
 import pytest
 
-from somaari_ai import config, executor, openers
-from somaari_ai.ai import (
+from somaari_terminal import config, executor, openers
+from somaari_terminal.ai import (
     anthropic_client,
     decision_log,
     jev_client,
     ollama_client,
     openrouter_client,
 )
-from somaari_ai.session import PRIVATE_ENV_KEYS
+from somaari_terminal.session import PRIVATE_ENV_KEYS
 
 
 @pytest.fixture(autouse=True)
@@ -29,16 +29,16 @@ def isolated_home(tmp_path, monkeypatch):
     config.get_config.cache_clear()
     yield home
     config.get_config.cache_clear()
-    logger = logging.getLogger("somaari_ai")
+    logger = logging.getLogger("somaari_terminal")
     for h in list(logger.handlers):
-        if getattr(h, "_somaari_ai", False):
+        if getattr(h, "_somaari_terminal", False):
             logger.removeHandler(h)
             h.close()
 
 
 @pytest.fixture
 def user_config_file(isolated_home):
-    path = isolated_home / ".config" / "somaari-ai" / "config.yaml"
+    path = isolated_home / ".config" / "somaari-terminal" / "config.yaml"
     path.parent.mkdir(parents=True)
     return path
 

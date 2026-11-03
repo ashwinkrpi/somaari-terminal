@@ -7,8 +7,8 @@ import json
 import httpx2
 from pydantic import ValidationError
 
-from somaari_ai.ai.jev_client import JevBadResponse, JevDecision, TargetDecision
-from somaari_ai.ai.jev_questions import JEV_INTENTS, NONE_OPTION
+from somaari_terminal.ai.jev_client import JevBadResponse, JevDecision, TargetDecision
+from somaari_terminal.ai.jev_questions import JEV_INTENTS, NONE_OPTION
 
 TEST_KEY = "ts-test-" + "k" * 24
 

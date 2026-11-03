@@ -231,4 +231,4 @@ def test_dynamic_version_bumps_only_init(repo):
 
 def test_this_repo_has_a_single_version_source():
     assert ship.read_version(ROOT)
-    assert ship.version_files(ROOT) == [ROOT / "src" / "somaari_ai" / "__init__.py"]
+    assert ship.version_files(ROOT) == [ROOT / "src" / "somaari_terminal" / "__init__.py"]

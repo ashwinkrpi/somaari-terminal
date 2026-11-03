@@ -9,9 +9,9 @@ import subprocess
 
 import pytest
 
-from somaari_ai import openers
-from somaari_ai.config import BrowserConfig, SearchConfig
-from somaari_ai.openers import (
+from somaari_terminal import openers
+from somaari_terminal.config import BrowserConfig, SearchConfig
+from somaari_terminal.openers import (
     AppEntry,
     AppRegistry,
     OpenerError,
@@ -22,7 +22,9 @@ from somaari_ai.openers import (
     search_url,
     web_search,
 )
-from somaari_ai.openers import spawn_detached as real_spawn_detached  # before conftest patches
+from somaari_terminal.openers import (
+    spawn_detached as real_spawn_detached,
+)  # before conftest patches
 
 
 def which_from(*installed):

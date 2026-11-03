@@ -1,4 +1,4 @@
-# somaari-ai — Architecture notes
+# somaari-terminal — Architecture notes
 
 Read this when working on routing, security, AI or the executor. Update it as the design evolves.
 
@@ -69,7 +69,7 @@ Read this when working on routing, security, AI or the executor. Update it as th
 - **Settings (Stage 10):** `gui/settings_dialog.py` edits ui, jev.enabled, thresholds, generator
   providers/models, ollama, privacy, search engine, browser, handoff terminal →
   `config.save_user_settings()` (validates the merged config first, writes only non-default values
-  to `~/.config/somaari-ai/config.yaml`, keeps other user keys) → `MainWindow.apply_config()`
+  to `~/.config/somaari-terminal/config.yaml`, keeps other user keys) → `MainWindow.apply_config()`
   rebuilds the Jev/generator clients (old ones closed at exit). Keys are never shown or edited.
 - **Tab completion (Stage 10, `completion.py`):** word before the cursor; command position →
   PATH executables (cached per PATH, refreshed on dir mtime) + builtins, else files/folders
@@ -77,7 +77,7 @@ Read this when working on routing, security, AI or the executor. Update it as th
   the open quote), several extend to the common prefix or are listed. Runs on the worker pool; the
   result is dropped if the input changed meanwhile.
 - **Keys:** `envfile.load_api_keys()` (app start only) copies just TYPESAFE/ANTHROPIC/OPENROUTER
-  keys from the repo `.env` or `~/.config/somaari-ai/.env`; session env strips them from children.
+  keys from the repo `.env` or `~/.config/somaari-terminal/.env`; session env strips them from children.
 - **Generator (Stage 8, `ai/generator.py`):** a confident shell_request / ask_ai goes to the
   generator on the worker pool. Chain = `generator.providers` (OpenRouter `openrouter/free` →
   Claude `claude-haiku-4-5`); Ollama is appended only when `ollama.enabled` (probed with
@@ -148,14 +148,14 @@ Read this when working on routing, security, AI or the executor. Update it as th
   `scripts/calibrate.py` joins `jev-decisions.jsonl` (current `questions_version` only by
   default) with a hand-labelled CSV and prints accuracy and suggested `router.act/ask_threshold`;
   it never edits config.
-- **Layout:** src/somaari_ai/ (core, router, context, profiling), src/somaari_ai/ai/ (jev_questions,
+- **Layout:** src/somaari_terminal/ (core, router, context, profiling), src/somaari_terminal/ai/ (jev_questions,
   jev_client, decision_log, generator, openrouter_client, anthropic_client, ollama_client),
-  src/somaari_ai/gui/, prompts/ (LLM prompts: command_generator.txt, answer.txt), scripts/
+  src/somaari_terminal/gui/, prompts/ (LLM prompts: command_generator.txt, answer.txt), scripts/
   (jev_smoke, generator_smoke, perf_bench, calibrate — dev tools, not imported by the app),
   tests/ (+ tests/acceptance/). GUI imports core, never the reverse; `app.py` is the only
   non-GUI module that imports Qt (lazily, to start the window).
-- **Paths:** user config `~/.config/somaari-ai/config.yaml`; data/logs/history `~/.local/share/somaari-ai/`.
-  Repo on the dev Pi: `~/code/ai-projects/somaari-ai` — app code and scripts must never depend on this location.
+- **Paths:** user config `~/.config/somaari-terminal/config.yaml`; data/logs/history `~/.local/share/somaari-terminal/`.
+  Repo on the dev Pi: `~/code/ai-projects/somaari-terminal` — app code and scripts must never depend on this location.
 - **Stack:** Python 3.11+, PySide6 6.8.x (pinned — glibc 2.36 on this Pi), pydantic v2, PyYAML,
   python-dotenv, platformdirs, tree-sitter + tree-sitter-bash (security parser, lazy), TypeSafe SDK,
   httpx2 (OpenRouter, Claude and Ollama over raw HTTP; already used by the TypeSafe SDK),

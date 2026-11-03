@@ -8,9 +8,9 @@ import httpx2
 import pytest
 from generator_fakes import OPENROUTER_KEY, Recorder, completion, delta, proposal_json, sse
 
-from somaari_ai.ai.generator import COMMAND_SCHEMA, ProviderError
-from somaari_ai.ai.openrouter_client import OpenRouterClient, parse_sse_line
-from somaari_ai.config import AppConfig
+from somaari_terminal.ai.generator import COMMAND_SCHEMA, ProviderError
+from somaari_terminal.ai.openrouter_client import OpenRouterClient, parse_sse_line
+from somaari_terminal.config import AppConfig
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ def test_request_shape(key):
     request, body = rec.requests[0], rec.bodies[0]
     assert str(request.url) == "https://openrouter.ai/api/v1/chat/completions"
     assert request.headers["authorization"] == f"Bearer {OPENROUTER_KEY}"
-    assert request.headers["x-title"] == "somaari-ai"
+    assert request.headers["x-title"] == "somaari-terminal"
     assert body["model"] == "openrouter/free"
     assert body["messages"] == [
         {"role": "system", "content": "SYSTEM"},

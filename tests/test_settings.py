@@ -6,7 +6,7 @@ import pytest
 import yaml
 from PySide6.QtCore import Qt
 
-from somaari_ai.config import (
+from somaari_terminal.config import (
     AppConfig,
     ConfigError,
     app_paths,
@@ -14,7 +14,7 @@ from somaari_ai.config import (
     load_config,
     save_user_settings,
 )
-from somaari_ai.gui.settings_dialog import SettingsDialog
+from somaari_terminal.gui.settings_dialog import SettingsDialog
 
 
 def user_yaml() -> dict:
@@ -33,7 +33,7 @@ def test_save_writes_only_overrides_and_round_trips():
     reloaded = load_config()
     assert reloaded.ui.timestamps and reloaded.search.engine == "brave"
     assert reloaded.ui.show_decisions  # default, not written
-    assert app_paths().config_file.read_text().startswith("# somaari-ai user settings")
+    assert app_paths().config_file.read_text().startswith("# somaari-terminal user settings")
 
 
 def test_back_to_default_removes_the_key(user_config_file):

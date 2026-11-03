@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from somaari_ai import profiling
-from somaari_ai.__main__ import main
+from somaari_terminal import profiling
+from somaari_terminal.__main__ import main
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -67,7 +67,7 @@ def test_process_age_and_rss_on_linux():
 
 def test_profile_flag_enables_profiling(monkeypatch):
     seen = []
-    monkeypatch.setattr("somaari_ai.app.run", lambda: seen.append(profiling.enabled()) or 0)
+    monkeypatch.setattr("somaari_terminal.app.run", lambda: seen.append(profiling.enabled()) or 0)
     try:
         assert main(["--profile"]) == 0
     finally:
@@ -77,7 +77,7 @@ def test_profile_flag_enables_profiling(monkeypatch):
 
 def test_without_profile_flag_stays_off(monkeypatch):
     seen = []
-    monkeypatch.setattr("somaari_ai.app.run", lambda: seen.append(profiling.enabled()) or 0)
+    monkeypatch.setattr("somaari_terminal.app.run", lambda: seen.append(profiling.enabled()) or 0)
     assert main([]) == 0
     assert seen == [False]
 
@@ -102,7 +102,7 @@ def test_window_starts_without_ai_sdks(isolated_home):
         import os, sys
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
         from PySide6.QtWidgets import QApplication
-        from somaari_ai.gui.main_window import MainWindow
+        from somaari_terminal.gui.main_window import MainWindow
         app = QApplication([])
         w = MainWindow()
         w.show()
@@ -122,10 +122,10 @@ def test_claude_fallback_needs_no_anthropic_sdk(isolated_home):
         sys.path.insert(0, "tests")
         import httpx2
         from generator_fakes import OPENROUTER_KEY, proposal_json
-        from somaari_ai.ai.generator import Generator
-        from somaari_ai.ai import anthropic_client, openrouter_client
-        from somaari_ai.config import AppConfig
-        from somaari_ai.context import build_generator_context
+        from somaari_terminal.ai.generator import Generator
+        from somaari_terminal.ai import anthropic_client, openrouter_client
+        from somaari_terminal.config import AppConfig
+        from somaari_terminal.context import build_generator_context
         from pathlib import Path
 
         os.environ["OPENROUTER_API_KEY"] = OPENROUTER_KEY

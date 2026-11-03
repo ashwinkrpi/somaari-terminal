@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>somaari-ai</title>
+<title>somaari-terminal</title>
 <meta name="description" content="A smart terminal for the Raspberry Pi 5: type commands or plain English; AI suggestions pass a local safety policy before anything runs.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
@@ -52,7 +52,7 @@
   <header>
     <img src="icon.svg" alt="">
     <div>
-      <h1>somaari-ai</h1>
+      <h1>somaari-terminal</h1>
       <p class="tagline">A smart terminal for the Raspberry Pi 5.</p>
     </div>
   </header>
@@ -62,7 +62,7 @@
   safety policy. The app works fully offline and without any API keys.</p>
 
   <img class="shot" src="overview.png" width="1000" height="480"
-       alt="somaari-ai: command output, History side panel and status bar">
+       alt="somaari-terminal: command output, History side panel and status bar">
 
   <h2 id="requirements">Requirements</h2>
   <ul>
@@ -73,17 +73,17 @@
   </ul>
 
   <h2 id="install">Install</h2>
-<pre><code>git clone https://github.com/ashwinkrpi/somaari-ai.git
-cd somaari-ai
+<pre><code>git clone https://github.com/ashwinkrpi/somaari-terminal.git
+cd somaari-terminal
 ./install.sh
-./run.sh            # or: XFCE menu → System → somaari-ai</code></pre>
+./run.sh            # or: XFCE menu → System → somaari-terminal</code></pre>
   <p><code>install.sh</code> never uses sudo and installs nothing system-wide: it creates a
   virtual environment in the checkout, your config and data folders, and a menu entry.
   Remove it with <code>./uninstall.sh</code>.</p>
 
   <h2 id="keys">API keys (all optional)</h2>
   <p>Put keys in <code>.env</code> in the checkout (created by <code>install.sh</code> with mode
-  600), or in <code>~/.config/somaari-ai/.env</code>. Without keys, everything except AI works.</p>
+  600), or in <code>~/.config/somaari-terminal/.env</code>. Without keys, everything except AI works.</p>
   <table>
     <tr><th>Key</th><th>Enables</th></tr>
     <tr><td><code>TYPESAFE_API_KEY</code></td><td>AI routing of plain English (Jev)</td></tr>
@@ -103,15 +103,15 @@ cd somaari-ai
     <code>privacy.allow_cloud: false</code> stops all cloud calls.</li>
     <li>Keys live only in <code>.env</code>; they are never logged or passed to commands you run.</li>
   </ul>
-  <p>Details: <a href="https://github.com/ashwinkrpi/somaari-ai/blob/main/docs/SAFETY.md">SAFETY.md</a>.</p>
+  <p>Details: <a href="https://github.com/ashwinkrpi/somaari-terminal/blob/main/docs/SAFETY.md">SAFETY.md</a>.</p>
 
   <h2 id="links">Links</h2>
   <nav class="links">
-    <a href="https://github.com/ashwinkrpi/somaari-ai#readme">README</a>
-    <a href="https://github.com/ashwinkrpi/somaari-ai/blob/main/docs/SAFETY.md">Safety</a>
-    <a href="https://github.com/ashwinkrpi/somaari-ai/releases">Releases</a>
-    <a href="https://github.com/ashwinkrpi/somaari-ai/blob/main/CHANGELOG.md">Changelog</a>
-    <a href="https://github.com/ashwinkrpi/somaari-ai/blob/main/SECURITY.md">Report a vulnerability</a>
+    <a href="https://github.com/ashwinkrpi/somaari-terminal#readme">README</a>
+    <a href="https://github.com/ashwinkrpi/somaari-terminal/blob/main/docs/SAFETY.md">Safety</a>
+    <a href="https://github.com/ashwinkrpi/somaari-terminal/releases">Releases</a>
+    <a href="https://github.com/ashwinkrpi/somaari-terminal/blob/main/CHANGELOG.md">Changelog</a>
+    <a href="https://github.com/ashwinkrpi/somaari-terminal/blob/main/SECURITY.md">Report a vulnerability</a>
   </nav>
 
   <footer>MIT licensed · Linux only for v1</footer>

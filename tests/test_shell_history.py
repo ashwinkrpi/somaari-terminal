@@ -3,8 +3,8 @@ import threading
 
 import pytest
 
-from somaari_ai import shell_history as sh
-from somaari_ai.shell_history import Format, HistoryFile
+from somaari_terminal import shell_history as sh
+from somaari_terminal.shell_history import Format, HistoryFile
 
 SECRET = "sk-or-v1-" + "a1B2" * 10
 HOOK = (

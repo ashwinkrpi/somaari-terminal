@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 750" width="640" height="750" role="img" aria-labelledby="title desc">
-  <title id="title">How somaari-ai handles a typed line</title>
+  <title id="title">How somaari-terminal handles a typed line</title>
   <desc id="desc">A typed line is checked for a builtin, then by the detector, which runs or opens matches locally. Anything else goes to Jev, which picks an intent and a destructive risk: open picks from real candidates, ask_ai streams an answer, unsure shows a chooser, and shell_request goes to the generator. Generated commands and local shell commands pass through security.validate: allow runs in the PTY executor, confirm shows a dialog, and block never runs.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">

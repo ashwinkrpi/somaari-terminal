@@ -1,5 +1,5 @@
-# somaari-ai default configuration.
-# Override any key in ~/.config/somaari-ai/config.yaml (nested sections merge; lists replace).
+# somaari-terminal default configuration.
+# Override any key in ~/.config/somaari-terminal/config.yaml (nested sections merge; lists replace).
 # Unknown keys are rejected. Jev threshold defaults live in code (ai/jev_questions.py).
 
 router:
@@ -231,7 +231,7 @@ jev:
   model: jev-latest         # alias; pin e.g. jev-1.13.0 once thresholds are calibrated
   timeout_s: 5.0            # per HTTP attempt
   max_retries: 1
-  log_decisions: true       # ~/.local/share/somaari-ai/logs/jev-decisions.jsonl (input redacted)
+  log_decisions: true       # ~/.local/share/somaari-terminal/logs/jev-decisions.jsonl (input redacted)
 
 generator:                  # turns plain-English requests into one proposed command; answers ask_ai
   providers: [openrouter, anthropic]   # tried in order; ollama can be added (see ollama.enabled)
@@ -259,7 +259,7 @@ privacy:
   output_chars: 2000        # "summarise that": tail of the last output sent (redacted); 0 = never
 
 history:
-  persist: true             # save finished turns (redacted) to ~/.local/share/somaari-ai/history/turns.jsonl
+  persist: true             # save finished turns (redacted) to ~/.local/share/somaari-terminal/history/turns.jsonl
   # Up/Down recall and the History panel show your login shell's history file (zsh, bash,
   # fish, tcsh; ksh/mksh read-only). Commands run here are appended to it, secrets masked;
   # a command typed with a leading space is not saved (like HIST_IGNORE_SPACE).

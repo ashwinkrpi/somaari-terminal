@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from somaari_ai.builtins import Action, LineKind, run_builtin, split_words
-from somaari_ai.session import PRIVATE_ENV_KEYS, Session
+from somaari_terminal.builtins import Action, LineKind, run_builtin, split_words
+from somaari_terminal.session import PRIVATE_ENV_KEYS, Session
 
 
 @pytest.fixture

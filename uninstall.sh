@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Remove the somaari-ai menu entry and, after asking, its config and data dirs.
+# Remove the somaari-terminal menu entry and, after asking, its config and data dirs.
 # Never touches this checkout (.venv, .env, source) or anything else. No sudo.
 set -euo pipefail
 
@@ -23,7 +23,7 @@ for arg in "$@"; do
     esac
 done
 
-APP=somaari-ai
+APP=somaari-terminal
 : "${HOME:?HOME is not set}"
 # Same locations as install.sh / platformdirs.
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$APP"
@@ -31,19 +31,25 @@ DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/$APP"
 APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 DESKTOP_FILE="$APPS_DIR/$APP.desktop"
 
-if [[ -f "$DESKTOP_FILE" ]]; then
-    if grep -qx 'X-Somaari-AI-Installer=install.sh' "$DESKTOP_FILE"; then
-        rm -f -- "$DESKTOP_FILE"
-        echo "Removed $DESKTOP_FILE"
-        if command -v update-desktop-database >/dev/null 2>&1; then
-            update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
+# The new entry and, if it is still there, the one from before the rename (somaari-ai).
+remove_desktop_file() {
+    local file="$1"
+    if [[ -f "$file" ]]; then
+        if grep -qxE 'X-Somaari-(Terminal|AI)-Installer=install.sh' "$file"; then
+            rm -f -- "$file"
+            echo "Removed $file"
+            if command -v update-desktop-database >/dev/null 2>&1; then
+                update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
+            fi
+        else
+            echo "Left $file alone: it was not written by install.sh"
         fi
     else
-        echo "Left $DESKTOP_FILE alone: it was not written by install.sh"
+        echo "No menu entry at $file"
     fi
-else
-    echo "No menu entry at $DESKTOP_FILE"
-fi
+}
+remove_desktop_file "$DESKTOP_FILE"
+[[ ! -f "$APPS_DIR/somaari-ai.desktop" ]] || remove_desktop_file "$APPS_DIR/somaari-ai.desktop"
 
 # ask <question>: y/N; defaults to N when there is no terminal to ask on.
 ask() {
@@ -61,7 +67,7 @@ ask() {
 
 remove_dir() {
     local dir="$1" what="$2"
-    # Guard: only ever a directory named somaari-ai.
+    # Guard: only ever a directory named somaari-terminal.
     [[ "$(basename -- "$dir")" == "$APP" ]] || return 0
     if [[ ! -d "$dir" ]]; then
         echo "No $what at $dir"

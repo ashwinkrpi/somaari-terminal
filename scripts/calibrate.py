@@ -9,7 +9,7 @@ intent was right at each confidence, and suggests `router.act_threshold` /
     .venv/bin/python scripts/calibrate.py --template labels.csv   # logged inputs, to label
     .venv/bin/python scripts/calibrate.py labels.csv              # report + suggestions
 
-Labels must be one of the intent options in src/somaari_ai/ai/jev_questions.py. Rows with an
+Labels must be one of the intent options in src/somaari_terminal/ai/jev_questions.py. Rows with an
 empty correct_intent are skipped, so a half-labelled template works. Inputs are matched the
 way the log stores them (redacted, first 500 characters); when an input was logged more than
 once, its latest decision counts. Only decisions made with the current question wording
@@ -32,10 +32,15 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from somaari_ai.ai.decision_log import FILENAME, MAX_INPUT_CHARS
-from somaari_ai.ai.jev_questions import ASK_THRESHOLD, JEV_INTENTS, QUESTIONS_VERSION, thresholds
-from somaari_ai.config import ConfigError, app_paths, get_config
-from somaari_ai.redact import redact_text
+from somaari_terminal.ai.decision_log import FILENAME, MAX_INPUT_CHARS
+from somaari_terminal.ai.jev_questions import (
+    ASK_THRESHOLD,
+    JEV_INTENTS,
+    QUESTIONS_VERSION,
+    thresholds,
+)
+from somaari_terminal.config import ConfigError, app_paths, get_config
+from somaari_terminal.redact import redact_text
 
 GRID = [round(0.30 + i * 0.01, 2) for i in range(70)]  # 0.30 … 0.99
 BINS = [(0.0, 0.5), (0.5, 0.6), (0.6, 0.7), (0.7, 0.8), (0.8, 0.9), (0.9, 1.01)]
@@ -281,7 +286,7 @@ def report(
     lines += gate_summary(samples, new_act, new_ask)
     lines += [
         "",
-        "To use them, set in ~/.config/somaari-ai/config.yaml (or in Settings):",
+        "To use them, set in ~/.config/somaari-terminal/config.yaml (or in Settings):",
         "  router:",
         f"    act_threshold: {new_act:.2f}",
         f"    ask_threshold: {new_ask:.2f}",
@@ -373,7 +378,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         act, ask = thresholds(get_config())
     except ConfigError as e:
         print(f"config: {e}; using the built-in thresholds", file=sys.stderr)
-        from somaari_ai.config import AppConfig
+        from somaari_terminal.config import AppConfig
 
         act, ask = thresholds(AppConfig())
     print()
