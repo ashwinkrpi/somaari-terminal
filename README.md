@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="somaari-ai — a smart terminal for the Raspberry Pi 5" width="100%">
+<img src="assets/banner.svg" alt="somaari-terminal — a smart terminal for the Raspberry Pi 5" width="100%">
 
 <br>
 
@@ -15,7 +15,7 @@ without passing a local safety policy.
 [![Raspberry Pi 5](https://img.shields.io/badge/Raspberry%20Pi-5-C51A4A?logo=raspberrypi&logoColor=white)](https://www.raspberrypi.com/products/raspberry-pi-5/)
 [![Platform](https://img.shields.io/badge/platform-Linux%20·%20X11%20·%20XFCE-555?logo=linux&logoColor=white)](#-install)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
-[![Version](https://img.shields.io/badge/version-1.0.23-61afef)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.0-61afef)](CHANGELOG.md)
 
 [Features](#-features) ·
 [Install](#-install) ·
@@ -25,11 +25,11 @@ without passing a local safety policy.
 [Security](#-security-model) ·
 [Guide](docs/GUIDE.md) ·
 [Safety](docs/SAFETY.md) ·
-[Website](https://ashwinkrpi.github.io/somaari-ai/)
+[Website](https://ashwinkrpi.github.io/somaari-terminal/)
 
 </div>
 
-<img src="docs/images/overview.png" alt="somaari-ai: command output, History side panel and status bar" width="100%">
+<img src="docs/images/overview.png" alt="somaari-terminal: command output, History side panel and status bar" width="100%">
 
 > [!WARNING]
 > AI-suggested commands come with no warranty. Review every command before you run it.
@@ -58,7 +58,7 @@ without passing a local safety policy.
   there's no Docker, Electron or database.
 
 > [!NOTE]
-> Every AI key is optional. Without any keys, somaari-ai is still a fully working terminal with
+> Every AI key is optional. Without any keys, somaari-terminal is still a fully working terminal with
 > smart openers.
 
 ## 🚀 Install
@@ -67,10 +67,10 @@ You need a Raspberry Pi 5 (or any Debian-based Linux) with an X11 desktop, Pytho
 `venv`, and `xdg-open`:
 
 ```sh
-git clone https://github.com/ashwinkrpi/somaari-ai.git
-cd somaari-ai
+git clone https://github.com/ashwinkrpi/somaari-terminal.git
+cd somaari-terminal
 ./install.sh            # --dev also installs pytest + ruff; --slim saves ~160 MB of disk
-./run.sh                # or: XFCE menu → System → somaari-ai
+./run.sh                # or: XFCE menu → System → somaari-terminal
 ```
 
 The [guide](docs/GUIDE.md) covers the rest:
@@ -157,14 +157,14 @@ and never sent anywhere. Only input the detector can't place goes to Jev, and on
 - `privacy.allow_cloud: false`: no AI calls at all (Jev, OpenRouter, Claude). Ollama (local, off
   by default) is used only with `ollama.enabled: true`. The app never starts Ollama or asks it to
   download models.
-- **Local only:** `~/.local/share/somaari-ai/logs/jev-decisions.jsonl` records each AI decision
+- **Local only:** `~/.local/share/somaari-terminal/logs/jev-decisions.jsonl` records each AI decision
   for tuning: your text (secrets masked), the answer and its numbers. For `open …` it records only
   the chosen id, never file names or paths. Turn it off with `jev.log_decisions: false`.
-- **Local only:** `~/.local/share/somaari-ai/history/turns.jsonl` keeps the turn summaries
+- **Local only:** `~/.local/share/somaari-terminal/history/turns.jsonl` keeps the turn summaries
   above, secrets masked. `history.persist: false` stops it.
 - **Local only:** Up/Down recall and the History panel show your shell's own history file
   (`~/.zsh_history`, `~/.bash_history`, fish, tcsh; ksh/mksh read-only). Commands run in
-  somaari-ai are appended to it with secrets masked; start a line with a space to keep it out.
+  somaari-terminal are appended to it with secrets masked; start a line with a space to keep it out.
   `history.save_commands: false` stops the writing; `history.shell_history_file` picks the file.
 - **Never sent:** a line that looks like it holds a secret (API key, token, password, webhook
   URL) is not sent to Jev or the generator; you can run it as typed, edit it or cancel.

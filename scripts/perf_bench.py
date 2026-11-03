@@ -13,7 +13,7 @@ the app loads them; only `ai` makes network calls, and it never runs what the AI
     .venv/bin/python scripts/perf_bench.py children
     .venv/bin/python scripts/perf_bench.py ai            # live Jev/OpenRouter/Claude calls
 
-`startup` and `idle` launch the real app (`python -m somaari_ai --profile`); without
+`startup` and `idle` launch the real app (`python -m somaari_terminal --profile`); without
 --offscreen they show a window on DISPLAY (:0 by default) for a moment. "Cold" start drops
 this app's files (venv, source, Python stdlib) from the page cache first with
 posix_fadvise(DONTNEED) — no root needed, but pages other processes have mapped stay cached,
@@ -137,7 +137,7 @@ def evict_page_cache() -> int:
 def launch_once(env: dict[str, str], timeout: float = 30.0) -> tuple[dict[str, float], float]:
     """Start the app with --profile, read phases until the first frame, then quit it."""
     proc = subprocess.Popen(  # noqa: S603 — our own interpreter and module
-        [sys.executable, "-m", "somaari_ai", "--profile"],
+        [sys.executable, "-m", "somaari_terminal", "--profile"],
         cwd=REPO,
         env=env,
         stdout=subprocess.DEVNULL,
@@ -203,7 +203,7 @@ def isolate_this_process(tmp: Path) -> None:
 
 
 def rss_mb() -> float:
-    from somaari_ai.profiling import rss_mb as current
+    from somaari_terminal.profiling import rss_mb as current
 
     return current() or 0.0
 
@@ -215,11 +215,11 @@ def make_window(tmp: Path, keys: bool = False):
 
     from PySide6.QtWidgets import QApplication
 
-    from somaari_ai import profiling
-    from somaari_ai.config import get_config
-    from somaari_ai.envfile import load_api_keys
-    from somaari_ai.gui.main_window import MainWindow
-    from somaari_ai.session import PRIVATE_ENV_KEYS
+    from somaari_terminal import profiling
+    from somaari_terminal.config import get_config
+    from somaari_terminal.envfile import load_api_keys
+    from somaari_terminal.gui.main_window import MainWindow
+    from somaari_terminal.session import PRIVATE_ENV_KEYS
 
     buf = io.StringIO()
     profiling.enable(buf)
@@ -287,10 +287,10 @@ def print_timings(buf) -> None:
 def cmd_detector(args: argparse.Namespace) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         isolate_this_process(Path(tmp))
-        from somaari_ai import openers, router, security
-        from somaari_ai.config import get_config
-        from somaari_ai.detector import DetectContext
-        from somaari_ai.session import Session
+        from somaari_terminal import openers, router, security
+        from somaari_terminal.config import get_config
+        from somaari_terminal.detector import DetectContext
+        from somaari_terminal.session import Session
 
         cfg = get_config()
         session = Session.create()
@@ -367,7 +367,7 @@ def cmd_idle(args: argparse.Namespace) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         env = isolated_env(Path(tmp), args.offscreen)
         proc = subprocess.Popen(  # noqa: S603
-            [sys.executable, "-m", "somaari_ai", "--profile"],
+            [sys.executable, "-m", "somaari_terminal", "--profile"],
             cwd=REPO,
             env=env,
             stdout=subprocess.DEVNULL,

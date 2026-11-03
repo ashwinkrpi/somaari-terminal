@@ -1,6 +1,6 @@
 # ⌨️ Keyboard shortcuts
 
-Everything in somaari-ai works without a mouse. Type `help` in the app for a short version. For
+Everything in somaari-terminal works without a mouse. Type `help` in the app for a short version. For
 the rest of the app, see the [guide](GUIDE.md).
 
 Keys are grouped by where the keyboard focus is. Window-wide keys work wherever the focus is in

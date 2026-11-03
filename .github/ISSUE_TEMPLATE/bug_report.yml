@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in somaari-ai does not work as expected.
+description: Something in somaari-terminal does not work as expected.
 labels: [bug]
 body:
   - type: markdown
@@ -10,11 +10,11 @@ body:
     id: debug-info
     attributes:
       label: Debug info
-      description: Run `somaari-ai --about --copy` (or type `about copy` in the app) and paste the copied block. It includes the version, Pi model and OS, and its folder paths show your username.
+      description: Run `somaari-terminal --about --copy` (or type `about copy` in the app) and paste the copied block. It includes the version, Pi model and OS, and its folder paths show your username.
       render: text
       placeholder: |
         [somaari debug info]
-        app_name: somaari-ai
+        app_name: somaari-terminal
         app_version: 1.0.20
         ...
     validations:
@@ -45,5 +45,5 @@ body:
     id: logs
     attributes:
       label: Log excerpt (optional)
-      description: Relevant lines from the somaari-ai log. Logs are redacted, but check them before pasting.
+      description: Relevant lines from the somaari-terminal log. Logs are redacted, but check them before pasting.
       render: text

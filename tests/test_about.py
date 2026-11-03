@@ -10,11 +10,11 @@ from pathlib import Path
 import pytest
 from somaari_about import load_debug_fields
 
-from somaari_ai import __version__, about, openers
-from somaari_ai.__main__ import main
-from somaari_ai.builtins import Action, LineKind, run_builtin
-from somaari_ai.config import AppConfig
-from somaari_ai.session import Session
+from somaari_terminal import __version__, about, openers
+from somaari_terminal.__main__ import main
+from somaari_terminal.builtins import Action, LineKind, run_builtin
+from somaari_terminal.config import AppConfig
+from somaari_terminal.session import Session
 
 REPO = Path(__file__).resolve().parents[1]
 KEYS = [f["key"] for f in load_debug_fields()]
@@ -33,7 +33,7 @@ def test_debug_info_has_every_field_in_order():
     info = about.debug_info(cfg())
     assert list(info) == KEYS
     assert all(info[k] not in (None, "") for k in KEYS)
-    assert info["app_name"] == "somaari-ai" and info["app_version"] == __version__
+    assert info["app_name"] == "somaari-terminal" and info["app_version"] == __version__
     assert info["runtime_name"] == "Python"
     assert any(d.startswith("PySide6-Essentials=") for d in info["key_dependencies"])
 
@@ -149,7 +149,7 @@ def git(cwd: Path, *args: str) -> str:
 
 
 def test_stamp_build_script(tmp_path):
-    package = tmp_path / "src" / "somaari_ai"
+    package = tmp_path / "src" / "somaari_terminal"
     package.mkdir(parents=True)
     (package / "__init__.py").write_text('__version__ = "2.3.4"\n')
     script = [sys.executable, str(REPO / "scripts" / "stamp_build.py"), str(tmp_path)]
@@ -169,7 +169,7 @@ def test_stamp_build_script(tmp_path):
 
 def test_build_stamp_is_git_ignored():
     res = subprocess.run(  # noqa: S603
-        ["git", "check-ignore", "-q", "src/somaari_ai/_build_info.json"],  # noqa: S607
+        ["git", "check-ignore", "-q", "src/somaari_terminal/_build_info.json"],  # noqa: S607
         cwd=REPO,
     )
     assert res.returncode == 0
@@ -181,7 +181,7 @@ def test_build_stamp_is_git_ignored():
 def test_cli_about_prints_block(capsys):
     assert main(["--about"]) == 0
     out = capsys.readouterr().out
-    assert out.startswith(f"somaari-ai {__version__}\n")
+    assert out.startswith(f"somaari-terminal {__version__}\n")
     assert "Debug info" in out and max(map(len, out.splitlines())) <= 80
 
 
@@ -210,7 +210,7 @@ def test_cli_copy_needs_about(capsys):
 def test_about_builtin(tmp_path):
     session = Session(tmp_path, {"HOME": str(tmp_path)})
     res = run_builtin("about", session)
-    assert res.lines[0] == (f"somaari-ai {__version__}", LineKind.SYSTEM)
+    assert res.lines[0] == (f"somaari-terminal {__version__}", LineKind.SYSTEM)
     assert res.action is Action.NONE
 
     res = run_builtin("about copy", session)

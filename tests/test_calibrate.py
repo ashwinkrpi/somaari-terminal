@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from somaari_ai.ai import decision_log
-from somaari_ai.ai.jev_questions import JEV_INTENTS, QUESTIONS_VERSION
-from somaari_ai.config import AppConfig, app_paths
+from somaari_terminal.ai import decision_log
+from somaari_terminal.ai.jev_questions import JEV_INTENTS, QUESTIONS_VERSION
+from somaari_terminal.config import AppConfig, app_paths
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))

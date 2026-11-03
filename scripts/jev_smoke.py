@@ -17,14 +17,14 @@ import tempfile
 import time
 from pathlib import Path
 
-from somaari_ai.ai.jev_client import JevClient, JevError, jev_available
-from somaari_ai.ai.jev_questions import QUESTIONS_VERSION, thresholds
-from somaari_ai.config import get_config
-from somaari_ai.context import build_jev_state
-from somaari_ai.envfile import load_api_keys
-from somaari_ai.openers import AppRegistry
-from somaari_ai.router import gate_for, make_gatherer, route_ai
-from somaari_ai.session import Session
+from somaari_terminal.ai.jev_client import JevClient, JevError, jev_available
+from somaari_terminal.ai.jev_questions import QUESTIONS_VERSION, thresholds
+from somaari_terminal.config import get_config
+from somaari_terminal.context import build_jev_state
+from somaari_terminal.envfile import load_api_keys
+from somaari_terminal.openers import AppRegistry
+from somaari_terminal.router import gate_for, make_gatherer, route_ai
+from somaari_terminal.session import Session
 
 # (input, expected Jev option or None) — from the acceptance list, plus a few extra intents.
 CASES = [
@@ -92,7 +92,7 @@ def _fake_home(root: Path) -> None:
 
 
 def targets_main(cfg) -> int:
-    from somaari_ai.config import AppConfig
+    from somaari_terminal.config import AppConfig
 
     with tempfile.TemporaryDirectory(prefix="somaari-smoke-") as tmp:
         home = Path(tmp)

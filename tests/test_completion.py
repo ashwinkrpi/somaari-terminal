@@ -7,8 +7,8 @@ import time
 
 import pytest
 
-from somaari_ai import completion
-from somaari_ai.completion import Completion, complete
+from somaari_terminal import completion
+from somaari_terminal.completion import Completion, complete
 
 
 @pytest.fixture

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from somaari_ai.ai.generator import ANSWER_PROMPT, COMMAND_PROMPT, load_prompt
+from somaari_terminal.ai.generator import ANSWER_PROMPT, COMMAND_PROMPT, load_prompt
 
 
 def test_command_prompt_rules():

@@ -8,11 +8,11 @@ from accept_helpers import chooser_lines
 from generator_fakes import FakeProvider, err, proposal_json
 from jev_fakes import decision
 
-from somaari_ai.ai.generator import Generator
-from somaari_ai.ai.jev_client import JevBadResponse, JevOffline, JevRateLimited
-from somaari_ai.ai.ollama_client import OllamaClient
-from somaari_ai.config import AppConfig
-from somaari_ai.security import Verdict
+from somaari_terminal.ai.generator import Generator
+from somaari_terminal.ai.jev_client import JevBadResponse, JevOffline, JevRateLimited
+from somaari_terminal.ai.ollama_client import OllamaClient
+from somaari_terminal.config import AppConfig
+from somaari_terminal.security import Verdict
 
 UNAVAILABLE = "AI routing unavailable — type a command, path or URL."
 BAD_DECISION = "Router error: invalid decision received."

@@ -6,7 +6,7 @@ import pytest
 from generator_fakes import proposal_json
 from jev_fakes import decision
 
-from somaari_ai.security import Verdict
+from somaari_terminal.security import Verdict
 
 
 def assert_blocked(out):

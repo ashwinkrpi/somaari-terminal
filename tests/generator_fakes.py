@@ -7,8 +7,8 @@ import threading
 
 import httpx2
 
-from somaari_ai.ai.generator import Generator, ProviderError, Reply
-from somaari_ai.config import AppConfig
+from somaari_terminal.ai.generator import Generator, ProviderError, Reply
+from somaari_terminal.config import AppConfig
 
 OPENROUTER_KEY = "sk-or-v1-" + "t" * 32
 ANTHROPIC_KEY = "sk-ant-api03-" + "t" * 32

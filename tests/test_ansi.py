@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from somaari_ai.ansi import AnsiParser, CarriageReturn, Text
+from somaari_terminal.ansi import AnsiParser, CarriageReturn, Text
 
 CR = CarriageReturn()
 

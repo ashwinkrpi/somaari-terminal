@@ -14,12 +14,12 @@ import sys
 import time
 from pathlib import Path
 
-from somaari_ai import security
-from somaari_ai.ai.generator import Generator, GeneratorError, build_provider, provider_chain
-from somaari_ai.config import get_config
-from somaari_ai.context import build_generator_context
-from somaari_ai.envfile import load_api_keys
-from somaari_ai.session import Session
+from somaari_terminal import security
+from somaari_terminal.ai.generator import Generator, GeneratorError, build_provider, provider_chain
+from somaari_terminal.config import get_config
+from somaari_terminal.context import build_generator_context
+from somaari_terminal.envfile import load_api_keys
+from somaari_terminal.session import Session
 
 REQUESTS = [
     "what's using the most memory?",

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install somaari-ai for the current user: venv, config/data dirs, .env, XFCE menu entry.
+# Install somaari-terminal for the current user: venv, config/data dirs, .env, XFCE menu entry.
 # Idempotent: safe to re-run after `git pull`. Never uses sudo; never overwrites your config or .env.
 set -euo pipefail
 
@@ -28,7 +28,8 @@ for arg in "$@"; do
 done
 
 REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-APP=somaari-ai
+APP=somaari-terminal
+LEGACY_APP=somaari-ai
 VENV="$REPO_DIR/.venv"
 : "${HOME:?HOME is not set}"
 # Same locations platformdirs uses on Linux (config.app_paths), so the app finds them.
@@ -76,13 +77,13 @@ fi
 
 if [[ "$SKIP_PIP" == 1 ]]; then
     step "Skipping pip (--skip-pip)"
-    "$VENV/bin/python" -c 'import somaari_ai' 2>/dev/null ||
-        die "--skip-pip: somaari_ai is not installed in $VENV; run without --skip-pip."
+    "$VENV/bin/python" -c 'import somaari_terminal' 2>/dev/null ||
+        die "--skip-pip: somaari_terminal is not installed in $VENV; run without --skip-pip."
 else
     # Editable install: config/default.yaml and prompts/ are read from this checkout.
     target="."
     [[ "$DEV" == 1 ]] && target=".[dev]"
-    step "Installing somaari-ai into the venv (pip install -e \"$target\")"
+    step "Installing somaari-terminal into the venv (pip install -e \"$target\")"
     (cd "$REPO_DIR" && "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check -e "$target")
 
     # Packages older versions installed that the app no longer uses (pip never removes them).
@@ -109,13 +110,30 @@ if [[ "$SLIM" == 1 || (-e "$SLIM_MARKER" && "$SKIP_PIP" == 0) ]]; then
 fi
 
 # --- Build info (About: commit and date) -------------------------------------------------
-if [[ -f "$REPO_DIR/scripts/stamp_build.py" && -d "$REPO_DIR/src/somaari_ai" ]]; then
+if [[ -f "$REPO_DIR/scripts/stamp_build.py" && -d "$REPO_DIR/src/somaari_terminal" ]]; then
     step "Stamping build info"
     "$VENV/bin/python" "$REPO_DIR/scripts/stamp_build.py" "$REPO_DIR" ||
         note "Could not stamp build info (About shows build dev)"
 fi
 
 # --- Config and data dirs ----------------------------------------------------------------
+# Before mkdir below, or the app's own move on first start (config.migrate_legacy_dirs) would see
+# a new folder already there and leave the old one behind.
+move_legacy_dir() {
+    local old="$1" new="$2"
+    [[ -d "$old" ]] || return 0
+    if [[ -e "$new" ]]; then
+        note "both $old and $new exist: using the new one, the old one is not merged"
+    else
+        mv -- "$old" "$new"
+        echo "  moved $old to $new"
+    fi
+}
+step "Moving folders from the old name ($LEGACY_APP), if any"
+mkdir -p "$(dirname -- "$CONFIG_DIR")" "$(dirname -- "$DATA_DIR")"
+move_legacy_dir "$(dirname -- "$CONFIG_DIR")/$LEGACY_APP" "$CONFIG_DIR"
+move_legacy_dir "$(dirname -- "$DATA_DIR")/$LEGACY_APP" "$DATA_DIR"
+
 step "Creating $CONFIG_DIR and $DATA_DIR"
 mkdir -p "$CONFIG_DIR" "$DATA_DIR/logs" "$DATA_DIR/history"
 
@@ -126,7 +144,7 @@ else
     # A commented-out copy: shows every option without pinning today's defaults (lists such as
     # the security rules replace rather than merge, so a live copy would freeze them).
     {
-        echo "# somaari-ai user settings. Uncomment and change only what you need; everything else"
+        echo "# somaari-terminal user settings. Uncomment and change only what you need; everything else"
         echo "# comes from $REPO_DIR/config/default.yaml and follows updates."
         echo "# The settings dialog rewrites this file; comments here are not kept."
         echo "#"
@@ -154,7 +172,7 @@ missing_keys="$(
 import sys
 from pathlib import Path
 
-from somaari_ai.envfile import missing_api_keys
+from somaari_terminal.envfile import missing_api_keys
 
 print(" ".join(missing_api_keys(Path(p) for p in sys.argv[1:])))
 PY
@@ -192,7 +210,7 @@ cat >"$tmp_desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=somaari-ai
+Name=somaari-terminal
 GenericName=Smart Terminal
 Comment=Terminal that understands commands, paths, URLs and plain English
 Exec=$(desktop_exec "$RUN_SH")
@@ -202,10 +220,16 @@ Categories=System;Utility;TerminalEmulator;
 Keywords=terminal;shell;ai;assistant;
 StartupNotify=true
 StartupWMClass=$APP
-X-Somaari-AI-Installer=install.sh
+X-Somaari-Terminal-Installer=install.sh
 EOF
 chmod 644 "$tmp_desktop"
 mv -f "$tmp_desktop" "$DESKTOP_FILE"
+
+# The menu entry from before the rename, only if our installer wrote it.
+LEGACY_DESKTOP_FILE="$APPS_DIR/$LEGACY_APP.desktop"
+if [[ -f "$LEGACY_DESKTOP_FILE" ]] && grep -qx 'X-Somaari-AI-Installer=install.sh' "$LEGACY_DESKTOP_FILE"; then
+    rm -f -- "$LEGACY_DESKTOP_FILE"
+fi
 
 if command -v desktop-file-validate >/dev/null 2>&1; then
     # Hints are dropped: the spec'd System;Utility; pair always triggers a "two main categories" one.
@@ -218,7 +242,7 @@ fi
 
 # --- Summary -----------------------------------------------------------------------------
 echo
-echo "somaari-ai installed."
+echo "somaari-terminal installed."
 echo "  run        : $RUN_SH   (from SSH: DISPLAY=:0 $RUN_SH)"
 echo "  menu entry : $DESKTOP_FILE"
 echo "  config     : $USER_CONFIG"

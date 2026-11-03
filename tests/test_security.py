@@ -12,16 +12,16 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from somaari_ai import security
-from somaari_ai.config import AppConfig, SecurityConfig
-from somaari_ai.patterns import (
+from somaari_terminal import security
+from somaari_terminal.config import AppConfig, SecurityConfig
+from somaari_terminal.patterns import (
     DEFAULT_AI_READONLY,
     has_flag,
     matches_anywhere,
     matches_leading,
     parse_pattern,
 )
-from somaari_ai.security import (
+from somaari_terminal.security import (
     ParsedCommand,
     SecurityContext,
     ValidationResult,
@@ -791,10 +791,10 @@ def test_default_patterns_parse():
 
 def test_security_imports_no_qt_and_parser_is_lazy():
     code = (
-        "import sys, somaari_ai.security\n"
+        "import sys, somaari_terminal.security\n"
         "assert not [m for m in sys.modules if m.startswith('PySide6')], 'Qt imported'\n"
         "assert 'tree_sitter' not in sys.modules, 'parser imported eagerly'\n"
-        "somaari_ai.security.warm()\n"
+        "somaari_terminal.security.warm()\n"
         "assert 'tree_sitter' in sys.modules\n"
     )
     subprocess.run([sys.executable, "-c", code], check=True)  # noqa: S603 (fixed code)

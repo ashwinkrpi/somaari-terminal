@@ -37,7 +37,7 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/audit"
           "$RUNNER_TEMP/audit/bin/pip" install "pip-audit>=2.7,<3"
-      # No --strict: somaari-ai itself is not on PyPI and is reported as skipped
+      # No --strict: somaari-terminal itself is not on PyPI and is reported as skipped
       - name: pip-audit
         env:
           PIPAPI_PYTHON_LOCATION: ${{ github.workspace }}/.venv/bin/python

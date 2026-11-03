@@ -1,6 +1,6 @@
 import os
 
-from somaari_ai import envfile
+from somaari_terminal import envfile
 
 
 def test_loads_only_known_keys(tmp_path, monkeypatch):
@@ -30,7 +30,7 @@ def test_missing_files_ignored(tmp_path):
 def test_default_locations(isolated_home):
     files = envfile.default_env_files()
     assert files[0] == envfile.REPO_ENV_FILE and files[0].name == ".env"
-    assert files[1] == isolated_home / ".config" / "somaari-ai" / ".env"
+    assert files[1] == isolated_home / ".config" / "somaari-terminal" / ".env"
 
 
 def test_missing_api_keys_names_only(tmp_path):

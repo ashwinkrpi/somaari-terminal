@@ -1,8 +1,8 @@
 # Safety
 
-somaari-ai runs shell commands, some of them suggested by AI. This page says what can go wrong,
+somaari-terminal runs shell commands, some of them suggested by AI. This page says what can go wrong,
 what the app does about it, and what leaves your machine. The rules themselves live in
-[`src/somaari_ai/security.py`](../src/somaari_ai/security.py) and
+[`src/somaari_terminal/security.py`](../src/somaari_terminal/security.py) and
 [`config/default.yaml`](../config/default.yaml) (`security:` section).
 
 ## Threat model

@@ -1,13 +1,13 @@
 # Contributing
 
-Thanks for helping. somaari-ai targets **Linux on a Raspberry Pi 5 (X11) only for v1**;
+Thanks for helping. somaari-terminal targets **Linux on a Raspberry Pi 5 (X11) only for v1**;
 Windows and macOS changes are out of scope for now.
 
 ## Setup
 
 ```sh
-git clone https://github.com/ashwinkrpi/somaari-ai.git
-cd somaari-ai
+git clone https://github.com/ashwinkrpi/somaari-terminal.git
+cd somaari-terminal
 ./install.sh --dev
 ```
 

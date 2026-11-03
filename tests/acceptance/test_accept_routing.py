@@ -14,7 +14,7 @@ import pytest
 from generator_fakes import err, proposal_json
 from jev_fakes import decision, target
 
-from somaari_ai.security import Verdict
+from somaari_terminal.security import Verdict
 
 
 def assert_no_ai(term):

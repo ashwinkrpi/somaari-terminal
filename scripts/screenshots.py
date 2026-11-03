@@ -73,7 +73,7 @@ def setup_home(home: Path) -> Path:
     (project / "fan_curve.py").write_text(FAN_CURVE)
     yesterday = time.time() - 26 * 3600
     os.utime(home / "Downloads/pi5-datasheet.pdf", (yesterday, yesterday))
-    data = home / ".local" / "share" / "somaari-ai"
+    data = home / ".local" / "share" / "somaari-terminal"
     data.mkdir(parents=True)
     (data / "favourites.json").write_text(json.dumps(FAVOURITES))
     return project
@@ -107,8 +107,8 @@ class Shooter:
         from jev_fakes import TEST_KEY
         from PySide6.QtWidgets import QApplication
 
-        from somaari_ai import openers
-        from somaari_ai.gui import main_window as main_window_mod
+        from somaari_terminal import openers
+        from somaari_terminal.gui import main_window as main_window_mod
 
         self.launches: list[list[str]] = []
         openers.spawn_detached = lambda argv, cwd, env: self.launches.append(list(argv))
@@ -116,15 +116,15 @@ class Shooter:
         # Fake keys so the status bar reads "ready"; every client is a fake, nothing is sent.
         os.environ["TYPESAFE_API_KEY"] = TEST_KEY
         os.environ["OPENROUTER_API_KEY"] = OPENROUTER_KEY
-        self.app = QApplication.instance() or QApplication(["somaari-ai"])
+        self.app = QApplication.instance() or QApplication(["somaari-terminal"])
         self.home, self.start, self.out = home, start, out
 
     def window(self, panel: bool = False, height: int = SHORT):
         from generator_fakes import fake_generator
         from jev_fakes import FakeClassifier, decision
 
-        from somaari_ai.config import get_config
-        from somaari_ai.gui.main_window import MainWindow
+        from somaari_terminal.config import get_config
+        from somaari_terminal.gui.main_window import MainWindow
 
         win = MainWindow(get_config())
         win._user, win._host = "pi", "raspberrypi"
@@ -153,7 +153,7 @@ class Shooter:
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
 
-        from somaari_ai.gui.main_window import RunState
+        from somaari_terminal.gui.main_window import RunState
 
         win.input.setFocus()
         QTest.keyClicks(win.input, text)

@@ -3,21 +3,21 @@ import json
 import pytest
 from jev_fakes import TEST_KEY, FakeClassifier, decision, target
 
-from somaari_ai import router
-from somaari_ai.ai import decision_log
-from somaari_ai.ai.jev_client import (
+from somaari_terminal import router
+from somaari_terminal.ai import decision_log
+from somaari_terminal.ai.jev_client import (
     JevAuthError,
     JevBadResponse,
     JevOffline,
     JevRateLimited,
     JevUnavailable,
 )
-from somaari_ai.ai.jev_questions import ACT_THRESHOLD, ASK_THRESHOLD, QUESTIONS_VERSION
-from somaari_ai.config import AppConfig
-from somaari_ai.models import Gate, Intent
-from somaari_ai.openers import AppRegistry
-from somaari_ai.router import OutcomeKind
-from somaari_ai.session import Session
+from somaari_terminal.ai.jev_questions import ACT_THRESHOLD, ASK_THRESHOLD, QUESTIONS_VERSION
+from somaari_terminal.config import AppConfig
+from somaari_terminal.models import Gate, Intent
+from somaari_terminal.openers import AppRegistry
+from somaari_terminal.router import OutcomeKind
+from somaari_terminal.session import Session
 
 KEY_ENV = {"TYPESAFE_API_KEY": TEST_KEY}
 
@@ -310,7 +310,7 @@ def test_decision_log_can_be_disabled(tmp_path):
 
 
 def test_decision_log_stays_out_of_app_log(tmp_path):
-    from somaari_ai.logging_setup import LOG_FILENAME, setup_logging
+    from somaari_terminal.logging_setup import LOG_FILENAME, setup_logging
 
     setup_logging(AppConfig(), tmp_path)
     decision_log.setup_decision_log(AppConfig(), tmp_path)
@@ -445,7 +445,7 @@ def test_full_route_uses_session_cwd(project, apps):
 
 
 def proposal(**kw):
-    from somaari_ai.ai.generator import Proposal
+    from somaari_terminal.ai.generator import Proposal
 
     fields = {
         "command": "ps aux --sort=-%mem | head",
@@ -473,7 +473,7 @@ def test_format_cannot():
 
 
 def test_risk_hint_threshold():
-    from somaari_ai.ai.jev_questions import DESTRUCTIVE_RISK_THRESHOLD
+    from somaari_terminal.ai.jev_questions import DESTRUCTIVE_RISK_THRESHOLD
 
     low = router.route_ai(
         "x", {}, FakeClassifier(decision("shell_request", 0.9, risk=0.1)), AppConfig()

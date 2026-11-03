@@ -8,7 +8,7 @@ import pytest
 from accept_helpers import INSTALLED, make_term
 from jev_fakes import TEST_KEY
 
-from somaari_ai.gui.main_window import RunState
+from somaari_terminal.gui.main_window import RunState
 
 
 @pytest.fixture

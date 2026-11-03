@@ -1,8 +1,8 @@
 import pytest
 
-from somaari_ai.ai import jev_questions as q
-from somaari_ai.config import AppConfig, ConfigError, load_config
-from somaari_ai.router import CHOICE_LABELS, JEV_TO_INTENT
+from somaari_terminal.ai import jev_questions as q
+from somaari_terminal.config import AppConfig, ConfigError, load_config
+from somaari_terminal.router import CHOICE_LABELS, JEV_TO_INTENT
 
 
 def test_intent_options_are_the_required_set():

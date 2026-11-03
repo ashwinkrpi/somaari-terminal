@@ -1,4 +1,4 @@
-# somaari-ai — Manual acceptance checklist (live)
+# somaari-terminal — Manual acceptance checklist (live)
 
 Run this on the Pi's desktop with live Jev and OpenRouter/Claude, in the order below (it follows
 the acceptance list of the build plan). The automated version of every row, with Jev and the generator faked,

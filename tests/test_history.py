@@ -1,7 +1,7 @@
 import json
 import stat
 
-from somaari_ai.history import (
+from somaari_terminal.history import (
     MAX_LISTED_FILES,
     TURNS_FILE,
     OutputSummarizer,
@@ -81,7 +81,7 @@ def test_persist_off_writes_nothing(tmp_path):
 
 
 def test_turns_file_rotates(tmp_path, monkeypatch):
-    monkeypatch.setattr("somaari_ai.history.MAX_TURNS_FILE_BYTES", 200)
+    monkeypatch.setattr("somaari_terminal.history.MAX_TURNS_FILE_BYTES", 200)
     h = TurnHistory(directory=tmp_path)
     for i in range(10):
         h.begin(f"echo {i}", tmp_path)

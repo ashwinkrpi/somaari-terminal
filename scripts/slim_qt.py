@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Remove the parts of PySide6 that somaari-ai never loads (run by `install.sh --slim`).
+"""Remove the parts of PySide6 that somaari-terminal never loads (run by `install.sh --slim`).
 
     scripts/slim_qt.py [--dry-run] [--pyside DIR]
 

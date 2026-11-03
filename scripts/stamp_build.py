@@ -3,7 +3,7 @@
 
     scripts/stamp_build.py [REPO]
 
-Writes src/somaari_ai/_build_info.json (git-ignored): {"version", "commit", "date"}. The app
+Writes src/somaari_terminal/_build_info.json (git-ignored): {"version", "commit", "date"}. The app
 ignores a stamp whose version differs from __version__, so a `git pull` without re-running
 install.sh shows "dev" rather than an old commit. Outside a git checkout the stamp is removed
 (About then shows the "dev"/"unknown" fallbacks). Standard library only; never fails the install.
@@ -20,7 +20,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-PACKAGE = Path("src") / "somaari_ai"
+PACKAGE = Path("src") / "somaari_terminal"
 
 
 def stamp(root: Path) -> str:

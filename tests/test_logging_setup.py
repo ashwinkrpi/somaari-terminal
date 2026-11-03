@@ -1,9 +1,9 @@
 import json
 import logging
 
-from somaari_ai.ai import decision_log
-from somaari_ai.config import AppConfig
-from somaari_ai.logging_setup import LOG_FILENAME, setup_logging
+from somaari_terminal.ai import decision_log
+from somaari_terminal.config import AppConfig
+from somaari_terminal.logging_setup import LOG_FILENAME, setup_logging
 
 
 def _cfg(**logging_overrides) -> AppConfig:
@@ -11,25 +11,25 @@ def _cfg(**logging_overrides) -> AppConfig:
 
 
 def _flush():
-    for h in logging.getLogger("somaari_ai").handlers:
+    for h in logging.getLogger("somaari_terminal").handlers:
         h.flush()
 
 
 def test_log_file_created_in_data_dir(isolated_home):
     path = setup_logging(_cfg())
-    assert path == isolated_home / ".local" / "share" / "somaari-ai" / "logs" / LOG_FILENAME
-    logging.getLogger("somaari_ai.test").info("hello %s", "world")
+    assert path == isolated_home / ".local" / "share" / "somaari-terminal" / "logs" / LOG_FILENAME
+    logging.getLogger("somaari_terminal.test").info("hello %s", "world")
     _flush()
     entry = json.loads(path.read_text().splitlines()[-1])
     assert entry["msg"] == "hello world"
     assert entry["level"] == "INFO"
-    assert entry["logger"] == "somaari_ai.test"
+    assert entry["logger"] == "somaari_terminal.test"
     assert entry["ts"].endswith("+00:00")
 
 
 def test_secrets_are_redacted_in_file(tmp_path):
     path = setup_logging(_cfg(), log_dir=tmp_path)
-    log = logging.getLogger("somaari_ai.x")
+    log = logging.getLogger("somaari_terminal.x")
     log.warning("running ANTHROPIC_API_KEY=%s", "sk-ant-api03-abcdefghijklmnopqrstuvwxyz")
     try:
         raise RuntimeError("token ghp_abcdefghijklmnopqrstuvwxyz0123456789")
@@ -47,7 +47,7 @@ def test_secrets_are_redacted_in_file(tmp_path):
 
 def test_level_from_config(tmp_path):
     path = setup_logging(_cfg(level="WARNING"), log_dir=tmp_path)
-    log = logging.getLogger("somaari_ai")
+    log = logging.getLogger("somaari_terminal")
     log.info("quiet")
     log.warning("loud")
     _flush()
@@ -57,7 +57,7 @@ def test_level_from_config(tmp_path):
 
 def test_disabled_creates_no_file(isolated_home):
     assert setup_logging(_cfg(enabled=False)) is None
-    logging.getLogger("somaari_ai").error("nothing")
+    logging.getLogger("somaari_terminal").error("nothing")
     assert not (isolated_home / ".local").exists()
 
 
@@ -65,13 +65,17 @@ def test_setup_is_idempotent(tmp_path):
     setup_logging(_cfg(), log_dir=tmp_path)
     setup_logging(_cfg(), log_dir=tmp_path)
     # Count only our handlers; pytest attaches its own capture handlers to loggers.
-    ours = [h for h in logging.getLogger("somaari_ai").handlers if getattr(h, "_somaari_ai", False)]
+    ours = [
+        h
+        for h in logging.getLogger("somaari_terminal").handlers
+        if getattr(h, "_somaari_terminal", False)
+    ]
     assert len(ours) == 1
 
 
 def test_rotation(tmp_path):
     path = setup_logging(_cfg(max_bytes=10_000, backup_count=2), log_dir=tmp_path)
-    log = logging.getLogger("somaari_ai")
+    log = logging.getLogger("somaari_terminal")
     for i in range(400):
         log.info("line %d %s", i, "x" * 80)
     _flush()
@@ -87,7 +91,7 @@ def _mode(path) -> int:
 def test_log_dir_and_files_are_private(tmp_path):
     log_dir = tmp_path / "logs"
     path = setup_logging(_cfg(max_bytes=10_000, backup_count=2), log_dir=log_dir)
-    log = logging.getLogger("somaari_ai")
+    log = logging.getLogger("somaari_terminal")
     for i in range(400):
         log.info("line %d %s", i, "x" * 80)
     _flush()

@@ -8,7 +8,7 @@ import stat
 import pytest
 from pydantic import ValidationError
 
-from somaari_ai.favourites import (
+from somaari_terminal.favourites import (
     MAX_NAME_CHARS,
     Favourite,
     FavouriteError,

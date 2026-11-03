@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="../assets/banner.svg" alt="somaari-ai — a smart terminal for the Raspberry Pi 5" width="100%">
+<img src="../assets/banner.svg" alt="somaari-terminal — a smart terminal for the Raspberry Pi 5" width="100%">
 
 <br>
 
-**The somaari-ai guide: install it, add your keys, find your way around the window.**<br>
+**The somaari-terminal guide: install it, add your keys, find your way around the window.**<br>
 For how it works inside, privacy, the security model and development, see the [README](../README.md).
 
 <br>
@@ -66,10 +66,10 @@ For how it works inside, privacy, the security model and development, see the [R
 ### Install
 
 ```sh
-git clone https://github.com/ashwinkrpi/somaari-ai.git
-cd somaari-ai
+git clone https://github.com/ashwinkrpi/somaari-terminal.git
+cd somaari-terminal
 ./install.sh            # --dev also installs pytest + ruff; --slim saves ~160 MB of disk
-./run.sh                # or: XFCE menu → System → somaari-ai
+./run.sh                # or: XFCE menu → System → somaari-terminal
 ```
 
 From SSH: `DISPLAY=:0 ./run.sh` (the Pi's desktop session must be logged in).
@@ -80,13 +80,13 @@ It's safe to re-run and never uses sudo. Nothing is installed system-wide.
 
 - Creates `.venv/` in the checkout and installs the app there in editable mode. Config defaults,
   prompts and the icon are read from the checkout, so keep the folder where it is.
-- Creates `~/.config/somaari-ai/` and `~/.local/share/somaari-ai/` (logs, history).
-- Writes `~/.config/somaari-ai/config.yaml` with every option commented out, only if the file
+- Creates `~/.config/somaari-terminal/` and `~/.local/share/somaari-terminal/` (logs, history).
+- Writes `~/.config/somaari-terminal/config.yaml` with every option commented out, only if the file
   doesn't exist yet.
 - Creates `.env` from `.env.example` with mode 600, only if it doesn't exist yet.
 - Reports missing optional tools (xfce4-terminal, thunar, browsers, code, ollama) and which API
   keys are empty. It shows key names only.
-- Writes the menu entry `~/.local/share/applications/somaari-ai.desktop` (System / Utility),
+- Writes the menu entry `~/.local/share/applications/somaari-terminal.desktop` (System / Utility),
   pointing at this checkout's `run.sh`.
 - With `--slim`: deletes the ~160 MB of PySide6 the app never loads (Qt Designer, Linguist, QML
   and Quick, headers, translations), bringing `.venv` from ~356 MB to ~196 MB. It checks that Qt
@@ -115,8 +115,8 @@ delete that folder to remove the rest.
 
 ### API keys
 
-Every key is optional. Without any keys, somaari-ai is still a fully working terminal with smart
-openers. Put keys in `.env` in the checkout, or in `~/.config/somaari-ai/.env`:
+Every key is optional. Without any keys, somaari-terminal is still a fully working terminal with smart
+openers. Put keys in `.env` in the checkout, or in `~/.config/somaari-terminal/.env`:
 
 | Key | Enables |
 |---|---|
@@ -130,7 +130,7 @@ and masked in history. What each service gets to see: [README → Privacy](../RE
 ### Config file
 
 The defaults are in [`config/default.yaml`](../config/default.yaml), which is commented and lists
-every option. Put your overrides in `~/.config/somaari-ai/config.yaml`:
+every option. Put your overrides in `~/.config/somaari-terminal/config.yaml`:
 
 - Nested sections merge, lists replace, and unknown keys are rejected.
 - The [Settings window](#settings-window) edits the common options. Saving rewrites the file
@@ -307,7 +307,7 @@ Run `DISPLAY=:0 ./run.sh`. The Pi's desktop session must be logged in.
 <details>
 <summary><b>Not in the menu</b></summary>
 
-Re-run `./install.sh`. XFCE picks up `~/.local/share/applications/somaari-ai.desktop` within a
+Re-run `./install.sh`. XFCE picks up `~/.local/share/applications/somaari-terminal.desktop` within a
 few seconds (or log out and back in). If you moved the checkout, re-run `./install.sh` from the
 new location.
 </details>

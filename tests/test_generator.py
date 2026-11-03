@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from generator_fakes import FakeProvider, err, fake_generator, never_called, proposal_json
 
-from somaari_ai.ai import generator as gen
-from somaari_ai.ai.generator import (
+from somaari_terminal.ai import generator as gen
+from somaari_terminal.ai.generator import (
     BAD_PROPOSAL_MESSAGE,
     NO_GENERATOR_MESSAGE,
     GenContext,
@@ -23,9 +23,9 @@ from somaari_ai.ai.generator import (
     provider_chain,
     refers_to_last_output,
 )
-from somaari_ai.ai.ollama_client import OllamaClient
-from somaari_ai.config import AppConfig
-from somaari_ai.context import build_generator_context
+from somaari_terminal.ai.ollama_client import OllamaClient
+from somaari_terminal.config import AppConfig
+from somaari_terminal.context import build_generator_context
 
 CTX = GenContext(request="what is using my RAM?", os="Debian GNU/Linux 12", current_folder="x")
 
@@ -209,8 +209,8 @@ def test_allow_cloud_false_sends_nothing(monkeypatch):
 
 
 def test_cloud_providers_refuse_to_send_when_cloud_off(monkeypatch):
-    from somaari_ai.ai.anthropic_client import AnthropicClient
-    from somaari_ai.ai.openrouter_client import OpenRouterClient
+    from somaari_terminal.ai.anthropic_client import AnthropicClient
+    from somaari_terminal.ai.openrouter_client import OpenRouterClient
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-" + "k" * 32)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-" + "k" * 32)
@@ -413,9 +413,10 @@ def test_generator_module_imports_no_provider_sdk():
     import sys
 
     code = (
-        "import sys, somaari_ai.ai.generator, somaari_ai.router, somaari_ai.context;"
+        "import sys, somaari_terminal.ai.generator, somaari_terminal.router, "
+        "somaari_terminal.context;"
         "print('anthropic' in sys.modules, 'httpx2' in sys.modules, "
-        "'somaari_ai.ai.anthropic_client' in sys.modules)"
+        "'somaari_terminal.ai.anthropic_client' in sys.modules)"
     )
     run = [sys.executable, "-c", code]
     out = subprocess.run(run, capture_output=True, text=True, check=True)  # noqa: S603 (fixed code)
@@ -437,7 +438,7 @@ def test_prompts_exist():
 
 
 def test_cloud_keys_match_the_clients():
-    from somaari_ai.ai import anthropic_client, openrouter_client
+    from somaari_terminal.ai import anthropic_client, openrouter_client
 
     assert gen.CLOUD_KEYS == {
         "openrouter": openrouter_client.API_KEY_ENV,

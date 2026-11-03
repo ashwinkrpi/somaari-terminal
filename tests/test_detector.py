@@ -10,8 +10,8 @@ import time
 
 import pytest
 
-from somaari_ai.config import AppConfig
-from somaari_ai.detector import (
+from somaari_terminal.config import AppConfig
+from somaari_terminal.detector import (
     DetectContext,
     detect,
     find_app,
@@ -19,8 +19,8 @@ from somaari_ai.detector import (
     looks_like_prose,
     search_query,
 )
-from somaari_ai.models import Intent
-from somaari_ai.openers import AppRegistry
+from somaari_terminal.models import Intent
+from somaari_terminal.openers import AppRegistry
 
 _COMMANDS = """
     ls pwd git find echo printf apt docker cat cp mv grep who open look make python3

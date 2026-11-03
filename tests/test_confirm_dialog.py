@@ -8,9 +8,9 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QPushButton
 
-from somaari_ai.config import SecurityConfig
-from somaari_ai.gui.confirm_dialog import ConfirmDialog, visible_command
-from somaari_ai.security import SecurityContext, Verdict, validate
+from somaari_terminal.config import SecurityConfig
+from somaari_terminal.gui.confirm_dialog import ConfirmDialog, visible_command
+from somaari_terminal.security import SecurityContext, Verdict, validate
 
 HOME = Path("/home/tester")
 ALT = Qt.KeyboardModifier.AltModifier

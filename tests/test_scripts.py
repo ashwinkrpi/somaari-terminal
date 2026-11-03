@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from somaari_ai.config import load_config
-from somaari_ai.envfile import PRIVATE_ENV_KEYS
+from somaari_terminal.config import load_config
+from somaari_terminal.envfile import PRIVATE_ENV_KEYS
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = ["install.sh", "run.sh", "uninstall.sh"]
@@ -30,7 +30,7 @@ def fake_repo(tmp_path):
         shutil.copy2(REPO / name, repo / name)
     shutil.copy2(REPO / "config" / "default.yaml", repo / "config" / "default.yaml")
     shutil.copy2(REPO / ".env.example", repo / ".env.example")
-    shutil.copy2(REPO / "assets" / "somaari-ai.svg", repo / "assets" / "somaari-ai.svg")
+    shutil.copy2(REPO / "assets" / "somaari-terminal.svg", repo / "assets" / "somaari-terminal.svg")
     (repo / ".venv").symlink_to(REPO / ".venv")
     return repo
 
@@ -59,7 +59,7 @@ def run_script(repo: Path, home: Path, *args: str, stdin: str | None = None):
 
 
 def desktop_file(home: Path) -> Path:
-    return home / ".local" / "share" / "applications" / "somaari-ai.desktop"
+    return home / ".local" / "share" / "applications" / "somaari-terminal.desktop"
 
 
 def test_scripts_parse_and_never_use_sudo():
@@ -82,13 +82,13 @@ def test_install_sets_up_home(fake_repo, home):
 
     entry = desktop_file(home).read_text()
     assert f'Exec="{fake_repo}/run.sh"\n' in entry  # path has a space -> quoted
-    assert f"Icon={fake_repo}/assets/somaari-ai.svg\n" in entry
-    assert "Name=somaari-ai\n" in entry
+    assert f"Icon={fake_repo}/assets/somaari-terminal.svg\n" in entry
+    assert "Name=somaari-terminal\n" in entry
     assert "Categories=System;Utility;TerminalEmulator;\n" in entry
     assert str(home) not in entry.replace(str(fake_repo), "")
 
-    config_dir = home / ".config" / "somaari-ai"
-    data_dir = home / ".local" / "share" / "somaari-ai"
+    config_dir = home / ".config" / "somaari-terminal"
+    data_dir = home / ".local" / "share" / "somaari-terminal"
     assert (data_dir / "logs").is_dir() and (data_dir / "history").is_dir()
 
     # The user config shows every option but overrides nothing.
@@ -105,12 +105,12 @@ def test_install_sets_up_home(fake_repo, home):
 
     out = result.stdout
     assert "keys empty : " + " ".join(sorted(PRIVATE_ENV_KEYS)) in out
-    assert "somaari-ai installed." in out
+    assert "somaari-terminal installed." in out
 
 
 def test_install_is_idempotent_and_keeps_user_files(fake_repo, home):
     assert run_script(fake_repo, home, "install.sh", "--skip-pip").returncode == 0
-    user_config = home / ".config" / "somaari-ai" / "config.yaml"
+    user_config = home / ".config" / "somaari-terminal" / "config.yaml"
     user_config.write_text("ui:\n  font_size: 14\n")
     env_file = fake_repo / ".env"
     env_file.write_text("TYPESAFE_API_KEY=do-not-print-me\n")
@@ -122,6 +122,44 @@ def test_install_is_idempotent_and_keeps_user_files(fake_repo, home):
     assert "do-not-print-me" not in result.stdout + result.stderr
     assert "keys empty : ANTHROPIC_API_KEY OPENROUTER_API_KEY" in result.stdout
     assert "Kept your existing" in result.stdout
+
+
+def test_install_moves_folders_and_menu_entry_from_old_name(fake_repo, home):
+    old_config = home / ".config" / "somaari-ai"
+    old_data = home / ".local" / "share" / "somaari-ai"
+    old_config.mkdir(parents=True)
+    (old_config / "config.yaml").write_text("ui:\n  font_size: 14\n")
+    (old_data / "history").mkdir(parents=True)
+    (old_data / "history" / "h.txt").write_text("ls\n")
+    old_entry = home / ".local" / "share" / "applications" / "somaari-ai.desktop"
+    old_entry.parent.mkdir(parents=True)
+    old_entry.write_text("[Desktop Entry]\nX-Somaari-AI-Installer=install.sh\n")
+
+    result = run_script(fake_repo, home, "install.sh", "--skip-pip")
+
+    assert result.returncode == 0, result.stderr
+    assert not old_config.exists() and not old_data.exists() and not old_entry.exists()
+    new_config = home / ".config" / "somaari-terminal" / "config.yaml"
+    assert new_config.read_text() == "ui:\n  font_size: 14\n"
+    assert (home / ".local" / "share" / "somaari-terminal" / "history" / "h.txt").is_file()
+    assert desktop_file(home).is_file()
+
+
+def test_install_keeps_foreign_old_menu_entry(fake_repo, home):
+    old_entry = home / ".local" / "share" / "applications" / "somaari-ai.desktop"
+    old_entry.parent.mkdir(parents=True)
+    old_entry.write_text("[Desktop Entry]\nName=someone else's\n")
+    assert run_script(fake_repo, home, "install.sh", "--skip-pip").returncode == 0
+    assert old_entry.is_file()
+
+
+def test_uninstall_removes_old_and_new_menu_entries(fake_repo, home):
+    assert run_script(fake_repo, home, "install.sh", "--skip-pip").returncode == 0
+    old_entry = home / ".local" / "share" / "applications" / "somaari-ai.desktop"
+    old_entry.write_text("[Desktop Entry]\nX-Somaari-AI-Installer=install.sh\n")
+    result = run_script(fake_repo, home, "uninstall.sh", "--keep-data")
+    assert result.returncode == 0, result.stderr
+    assert not old_entry.exists() and not desktop_file(home).exists()
 
 
 def test_install_warns_about_open_env_permissions(fake_repo, home):
@@ -142,8 +180,8 @@ def test_install_rejects_unknown_option(fake_repo, home):
 
 def test_uninstall_keep_data_then_yes(fake_repo, home):
     assert run_script(fake_repo, home, "install.sh", "--skip-pip").returncode == 0
-    config_dir = home / ".config" / "somaari-ai"
-    data_dir = home / ".local" / "share" / "somaari-ai"
+    config_dir = home / ".config" / "somaari-terminal"
+    data_dir = home / ".local" / "share" / "somaari-terminal"
     sibling = home / ".config" / "other-app"
     sibling.mkdir()
 
@@ -163,7 +201,7 @@ def test_uninstall_without_terminal_keeps_data(fake_repo, home):
     assert run_script(fake_repo, home, "install.sh", "--skip-pip").returncode == 0
     result = run_script(fake_repo, home, "uninstall.sh", stdin="y\n")  # not a tty: never asks
     assert result.returncode == 0
-    assert (home / ".config" / "somaari-ai").is_dir()
+    assert (home / ".config" / "somaari-terminal").is_dir()
     assert "Kept" in result.stdout
 
 
@@ -180,7 +218,7 @@ def test_uninstall_leaves_foreign_desktop_file(fake_repo, home):
 def test_run_sh_passes_args(home):
     result = run_script(REPO, home, "run.sh", "--version")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip().startswith("somaari-ai ")
+    assert result.stdout.strip().startswith("somaari-terminal ")
 
 
 def test_run_sh_without_venv(fake_repo, home):
