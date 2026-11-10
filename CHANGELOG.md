@@ -134,3 +134,4 @@
 - [2026-11-02] README architecture diagram is an SVG (assets/architecture.svg) instead of Mermaid — the GitHub mobile app shows Mermaid blocks as raw source
 - [2026-11-02] Bug report template test expects `debug-info` instead of `version` — the template changed and the test still looked for the old field
 - [2026-11-03] Renamed somaari-ai to somaari-terminal: the command, Python package, menu entry and folders change; the title stays "AI-assisted Terminal". The first start (or install.sh) moves `~/.config/somaari-ai` and `~/.local/share/somaari-ai` to the new names — settings, history and keys carry over without any manual steps
+- [2026-11-10] Screenshots re-rendered for 1.1.0 (README, guide, site/overview.png) — old ones showed the pre-rename somaari-ai 1.0.12
