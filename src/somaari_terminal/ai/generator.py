@@ -313,6 +313,71 @@ def answer_input(
     return message
 
 
+# --- answer clean-up ---------------------------------------------------------------------------
+
+TOOL_CALL_START = "<|tool_call_start|>"
+TOOL_CALL_END = "<|tool_call_end|>"
+_SPECIAL_TOKEN_RE = re.compile(r"<\|[A-Za-z0-9_]+\|>")
+_MAX_TOKEN_CHARS = 48  # longer than any `<|…|>` control token we strip
+
+
+class AnswerFilter:
+    """Removes model control tokens from a streamed answer, across chunk boundaries.
+
+    Some free models answer with a raw tool call (`<|tool_call_start|>[web_search(…)]
+    <|tool_call_end|>`) although they have no tools here: the whole block is dropped, and so
+    is any other lone `<|name|>` token. What is left is the text meant for the user; when
+    nothing is left, answer() treats it as an empty answer and tries the next provider.
+    """
+
+    def __init__(self) -> None:
+        self._buf = ""
+        self._in_call = False
+
+    def feed(self, chunk: str) -> str:
+        """The part of the text so far that is safe to show (may be empty)."""
+        self._buf += chunk
+        out: list[str] = []
+        while self._buf:
+            if self._in_call:
+                end = self._buf.find(TOOL_CALL_END)
+                if end < 0:  # still inside the call: keep only a possible start of the end tag
+                    self._buf = self._buf[-(len(TOOL_CALL_END) - 1) :]
+                    break
+                self._buf = self._buf[end + len(TOOL_CALL_END) :]
+                self._in_call = False
+                continue
+            start = self._buf.find("<|")
+            if start < 0:
+                keep = 1 if self._buf.endswith("<") else 0  # may be the start of a token
+                out.append(self._buf[: len(self._buf) - keep])
+                self._buf = self._buf[len(self._buf) - keep :]
+                break
+            out.append(self._buf[:start])
+            self._buf = self._buf[start:]
+            close = self._buf.find("|>", 2)
+            if close < 0:
+                if len(self._buf) <= _MAX_TOKEN_CHARS:
+                    break  # maybe a token still arriving
+                out.append("<|")  # too long to be one: ordinary text
+                self._buf = self._buf[2:]
+                continue
+            token = self._buf[: close + 2]
+            if token == TOOL_CALL_START:
+                self._in_call = True
+            elif not _SPECIAL_TOKEN_RE.fullmatch(token):
+                out.append("<|")  # not a control token: show it, and look again after it
+                self._buf = self._buf[2:]
+                continue
+            self._buf = self._buf[len(token) :]
+        return "".join(out)
+
+    def flush(self) -> str:
+        """At the end of the stream: text held back that turned out not to be a token."""
+        rest, self._buf = ("" if self._in_call else self._buf), ""
+        return rest
+
+
 # --- the chain ---------------------------------------------------------------------------------
 
 
@@ -419,7 +484,8 @@ class Generator:
     def answer(self, prompt: str, cancel: threading.Event | None = None) -> Iterator[AnswerEvent]:
         """Stream a text answer: a header event (provider, model), then text chunks.
 
-        Falls back to the next provider only before the first chunk; an error after that ends
+        Model control tokens and raw tool-call blocks are removed (AnswerFilter). Falls back to
+        the next provider only before the first visible chunk; an error after that ends
         the answer with an error event (no half answer from one model glued to another's).
         Raises GeneratorError when no provider produced anything.
         """
@@ -431,8 +497,11 @@ class Generator:
                 attempts.append(Attempt(name, "unavailable", reason))
                 continue
             started = False
+            clean = AnswerFilter()  # drops tool-call blocks and control tokens
+            model = ""
             try:
-                for model, chunk in provider.stream_text(system, prompt, max_tokens, cancel):
+                for model, raw in provider.stream_text(system, prompt, max_tokens, cancel):
+                    chunk = clean.feed(raw)
                     if not started:
                         chunk = chunk.lstrip()  # some models open with blank lines
                         if not chunk:
@@ -449,8 +518,17 @@ class Generator:
                     yield AnswerEvent("error", f"answer cut short ({e.kind})", provider=name)
                     return
                 continue
+            tail = clean.flush()
+            if not started:
+                tail = tail.lstrip()
+            if tail:
+                if not started:
+                    started = True
+                    yield AnswerEvent("header", provider=name, model=model)
+                yield AnswerEvent("text", tail, provider=name, model=model)
             if started or (cancel is not None and cancel.is_set()):
                 return
+            # Nothing to show (also: only a tool call, which we can't run): try the next one.
             attempts.append(Attempt(name, "invalid", "empty answer"))
         raise GeneratorError(failure_message(attempts, answering=True), attempts)
 

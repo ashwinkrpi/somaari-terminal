@@ -346,6 +346,69 @@ def test_empty_answer_falls_back():
     assert list(g.answer("hi"))[0].provider == "anthropic"
 
 
+TOOL_CALL = (
+    "<|tool_call_start|>[web_search(query='capital of Bosnia and Herzegovina'), "
+    "web_search(query='Bosnia capital city')]<|tool_call_end|>"
+)
+
+
+def test_answer_that_is_only_a_tool_call_falls_back():
+    """A free model "answered" with a raw tool call: nothing of it is shown, the next
+    provider answers instead."""
+    g, _, anthropic = chain(openrouter=FakeProvider("openrouter", chunks=[TOOL_CALL]))
+    events = list(g.answer("what is the capital of bosnia"))
+    assert [(e.kind, e.provider) for e in events][0] == ("header", "anthropic")
+    assert "tool_call" not in "".join(e.text for e in events)
+    assert len(anthropic.stream_calls) == 1
+
+
+def test_answer_tool_call_split_across_chunks_is_removed():
+    pieces = [
+        "<|tool_",
+        "call_start|>[web_search(query='x')",
+        "]<|tool_call_",
+        "end|>",
+        "Sara",
+        "jevo.",
+    ]
+    g, _, anthropic = chain(openrouter=FakeProvider("openrouter", chunks=pieces))
+    events = list(g.answer("capital of bosnia"))
+    assert events[0].kind == "header" and events[0].provider == "openrouter"
+    assert "".join(e.text for e in events) == "Sarajevo."
+    assert anthropic.stream_calls == []
+
+
+def test_answer_text_around_a_tool_call_is_kept():
+    chunks = ["Sarajevo.\n", TOOL_CALL, "<|im_end|>"]
+    g, _, _ = chain(openrouter=FakeProvider("openrouter", chunks=chunks))
+    assert "".join(e.text for e in g.answer("capital of bosnia")) == "Sarajevo.\n"
+
+
+def test_answer_filter_leaves_ordinary_text_alone():
+    from somaari_terminal.ai.generator import AnswerFilter
+
+    def run(*chunks):
+        f = AnswerFilter()
+        return "".join(f.feed(c) for c in chunks) + f.flush()
+
+    assert run("if a <", " b and x <| y |> z") == "if a < b and x <| y |> z"
+    assert run("pipe: a <|", " not a token") == "pipe: a <| not a token"
+    assert run("ends with <") == "ends with <"
+    assert run("a<|eot_id|>b") == "ab"
+    assert run("kept <|tool_call_start|>never closed") == "kept "
+    assert run("<|" + "x" * 80 + " no close") == "<|" + "x" * 80 + " no close"
+
+
+def test_answer_only_tool_calls_everywhere_is_an_error():
+    g, _, _ = chain(
+        openrouter=FakeProvider("openrouter", chunks=[TOOL_CALL]),
+        anthropic=FakeProvider("anthropic", chunks=[TOOL_CALL]),
+    )
+    with pytest.raises(GeneratorError) as e:
+        list(g.answer("capital of bosnia"))
+    assert [a.detail for a in e.value.attempts] == ["empty answer", "empty answer"]
+
+
 def test_answer_all_fail():
     g, _, _ = chain(
         openrouter=FakeProvider("openrouter", chunks=err("timeout")),
