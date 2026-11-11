@@ -157,3 +157,19 @@ tail (`privacy.output_chars`), app log and Jev decision log (rotating files), `t
   `(sleep … &)` subshell were both gone once their command ended (the executor sends SIGHUP
   to the group). A `sleep` still running at close was stopped, and close took 1 ms. Nothing
   was left afterwards.
+
+## Command-line mode (Stage 16, 2026-11-11)
+
+Measured on this Pi 5 through a pseudo-terminal, no display set, AI routing off, 6 starts.
+
+| What | Result | Target |
+|---|---|---|
+| Process start → prompt shown | 280–294 ms | < 500 ms |
+| RSS idle at the prompt | 34 MB (GUI: 89–90 MB) | well below the GUI |
+| RSS after 20 commands | 35 MB | flat |
+| Threads at the prompt | 1 | no background threads |
+| CPU over 10 s idle at the prompt | 0.00 s | ~0% |
+| Qt modules loaded | none (tested) | none |
+
+The first AI request adds the lazy `typesafe_sdk` + `httpx2` import (about +9 MB), as in the GUI.
+While a command runs there is one extra thread, blocked in `select()`; it ends with the command.

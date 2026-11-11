@@ -1,4 +1,7 @@
-"""GUI bootstrap: config, logging, QApplication, main window. Qt is imported lazily here."""
+"""Bootstrap: config, logging and keys for any front end (prepare), then the GUI (run).
+
+Qt is imported lazily, in run() only, so the CLI front end never loads it.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ from somaari_terminal.ai.decision_log import setup_decision_log
 from somaari_terminal.config import (
     APP_NAME,
     DEFAULT_CONFIG_PATH,
+    AppConfig,
     ConfigError,
     get_config,
     migrate_legacy_dirs,
@@ -27,19 +31,13 @@ def has_display() -> bool:
     return any(os.environ.get(v) for v in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM"))
 
 
-def run(argv: list[str] | None = None) -> int:
-    if not has_display():
-        print(
-            "somaari-terminal: no display found. From SSH, target the Pi desktop with DISPLAY=:0",
-            file=sys.stderr,
-        )
-        return 1
+def prepare() -> AppConfig:
+    """What every front end needs before it starts: migrated dirs, config, logging, API keys.
+
+    Raises ConfigError (nothing is set up then).
+    """
     migration_notes = migrate_legacy_dirs()  # before the first config read
-    try:
-        cfg = get_config()
-    except ConfigError as e:
-        print(f"somaari-terminal: {e}", file=sys.stderr)
-        return 2
+    cfg = get_config()
     profiling.phase("config loaded")
     setup_logging(cfg)
     for note in migration_notes:
@@ -47,6 +45,22 @@ def run(argv: list[str] | None = None) -> int:
     setup_decision_log(cfg)
     load_api_keys()  # only the three known keys; never overrides the environment
     profiling.phase("logging + keys")
+    return cfg
+
+
+def run(argv: list[str] | None = None) -> int:
+    if not has_display():
+        print(
+            "somaari-terminal: no display found. From SSH, target the Pi desktop with DISPLAY=:0"
+            " or use the command-line mode: somaari-terminal --cli",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        cfg = prepare()
+    except ConfigError as e:
+        print(f"somaari-terminal: {e}", file=sys.stderr)
+        return 2
 
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication

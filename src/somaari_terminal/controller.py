@@ -35,7 +35,7 @@ from somaari_terminal.ai.generator import (
     answer_input,
 )
 from somaari_terminal.ai.jev_client import JevClient, jev_available
-from somaari_terminal.builtins import Action, BuiltinResult, run_builtin
+from somaari_terminal.builtins import Action, BuiltinResult, LineKind, run_builtin
 from somaari_terminal.candidates import Candidate
 from somaari_terminal.config import AppConfig, app_paths, get_config
 from somaari_terminal.context import (
@@ -308,6 +308,7 @@ class Controller:
         self._history_writer = shell_history.Appender()
         self.favourites = Favourites(app_paths().data_dir / FAVOURITES_FILE)
         self.favourites.load()  # small file, read once
+        self.help_text: str | None = None  # a front end's own `help` text (default: builtins')
 
     def start(self) -> None:
         """The front end is ready: show the first state and read the shell history."""
@@ -922,6 +923,8 @@ class Controller:
         return True
 
     def show_builtin(self, result: BuiltinResult) -> None:
+        if result.is_help and self.help_text is not None:  # this front end's own help
+            result.lines = [(line, LineKind.SYSTEM) for line in self.help_text.splitlines()]
         turn = self.turns.current
         if turn is not None and result.lines:
             turn.result = ResultSummary(

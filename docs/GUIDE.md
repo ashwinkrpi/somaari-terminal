@@ -72,7 +72,9 @@ cd somaari-terminal
 ./run.sh                # or: XFCE menu → System → somaari-terminal
 ```
 
-From SSH: `DISPLAY=:0 ./run.sh` (the Pi's desktop session must be logged in).
+From SSH: `./run.sh` gives a prompt in your terminal
+([command-line mode](#command-line-mode-ssh-no-display)); `DISPLAY=:0 ./run.sh` opens the window
+on the Pi's desktop (its session must be logged in).
 
 ### What install.sh does
 
@@ -284,12 +286,42 @@ keyboard-only walkthrough: [KEYBOARD-SHORTCUTS.md](KEYBOARD-SHORTCUTS.md).
 Shows Jev, the generator that answered last, Ollama (checked only when enabled) and the current
 folder. It never pings cloud services.
 
+### Command-line mode (SSH, no display)
+
+Run `somaari-terminal` (or `./run.sh`) in an SSH session with no display and you get a prompt in
+your own terminal instead of the window. `--cli` forces it when a display is set.
+
+```text
+$ ssh pi
+$ ./run.sh
+somaari ~ $ how much disk is free?
+```
+
+The same routing, AI and safety checks apply. What differs from the window:
+
+| In the window | In command-line mode |
+|---|---|
+| Confirmation dialog | The same reasons, then `Run this? [y/N]`. Only `y` or `yes` runs it; anything else cancels and puts the command back on the line to edit. A blocked command never asks. |
+| Clickable choices | A numbered list, then `Choose 1–N (Enter = cancel):` |
+| Full-screen programs open in a terminal window | They run right there, on your terminal (`vim`, `htop`, `sudo -i`, …) |
+| Opens URLs, files and apps | With no display it prints the URL or path instead, and refuses to launch apps |
+| Copy to clipboard (`about copy`) | Sent to your own terminal's clipboard (OSC 52); some terminals ignore it |
+| Stop button | **Ctrl+C** stops the running command or cancels the AI wait; at the prompt it clears the line |
+
+Up/Down and **Ctrl+R** go through your shell's history, **Tab** completes commands and paths,
+and **Ctrl+D** on an empty line (or `exit`) leaves. While a command runs, what you type goes to
+it, so `sudo` asks for its password there. It is light: no window toolkit is loaded, nothing
+runs while the prompt waits, and it starts in about 0.3 s on a Pi 5.
+
+`DISPLAY=:0 ./run.sh` still opens the window on the Pi's own screen.
+
 ### Run options
 
 | Command | Does |
 |---|---|
 | `./run.sh --check` | Prints resolved paths and validates your config |
-| `./run.sh --about` | Prints version, developer and debug info (`--about --copy` copies the debug info with wl-copy/xclip, or prints it if neither works) |
+| `./run.sh --cli` | Command-line mode in this terminal (the default when there is no display) |
+| `./run.sh --about` | Prints version, developer and debug info (`--about --copy` copies the debug info with wl-copy/xclip, through your terminal over SSH, or prints it if none works) |
 | `./run.sh --profile` | Prints startup and per-command timings (see [PERFORMANCE.md](PERFORMANCE.md)) |
 
 ---
@@ -299,9 +331,12 @@ folder. It never pings cloud services.
 **Starting the app**
 
 <details>
-<summary><b>"no display found" when launched from SSH</b></summary>
+<summary><b>Using it over SSH</b></summary>
 
-Run `DISPLAY=:0 ./run.sh`. The Pi's desktop session must be logged in.
+With no display, `./run.sh` starts [command-line mode](#command-line-mode-ssh-no-display) in your
+SSH terminal. To open the window on the Pi's own screen instead, run `DISPLAY=:0 ./run.sh` (the
+Pi's desktop session must be logged in). With `ssh -X` a display is set, so the window is tried
+over X forwarding: use `./run.sh --cli` for the prompt.
 </details>
 
 <details>

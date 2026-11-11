@@ -162,6 +162,11 @@ Read this when working on routing, security, AI or the executor. Update it as th
   `Job`; the controller never starts threads or timers. `gui/main_window.py` is the Qt front end
   (jobs on its worker pool); `output.py` holds the output kinds and prompt text both front ends
   share.
+- **CLI (Stage 16):** `cli.py` is the second front end: a line-mode prompt on stdlib readline for
+  SSH sessions with no display (`--cli`, or automatically when `app.has_display()` is false). It
+  never imports Qt. Jobs run inline; while a command runs one helper thread passes typed keys to
+  its PTY and turns Ctrl+C into a stop. Hand-off programs run on the user's own terminal. With no
+  display, openers print the URL/path instead of launching, and copy uses OSC 52.
 - **Paths:** user config `~/.config/somaari-terminal/config.yaml`; data/logs/history `~/.local/share/somaari-terminal/`.
   Repo on the dev Pi: `~/code/ai-projects/somaari-terminal` — app code and scripts must never depend on this location.
 - **Stack:** Python 3.11+, PySide6 6.8.x (pinned — glibc 2.36 on this Pi), pydantic v2, PyYAML,

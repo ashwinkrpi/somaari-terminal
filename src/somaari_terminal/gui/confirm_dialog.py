@@ -8,8 +8,6 @@ Block: the reasons and a Close button only (Alt+C / Esc); there is no way to run
 
 from __future__ import annotations
 
-import re
-
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QFontMetrics, QKeyEvent, QShowEvent
 from PySide6.QtWidgets import (
@@ -22,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from somaari_terminal.output import ORIGIN_LABELS, visible_command  # noqa: F401 (re-exported)
 from somaari_terminal.security import ValidationResult, Verdict
 
 _MODIFIERS = (
@@ -30,14 +29,6 @@ _MODIFIERS = (
     | Qt.KeyboardModifier.AltModifier
     | Qt.KeyboardModifier.MetaModifier
 )
-ORIGIN_LABELS = {"user": "Typed by you", "ai": "Proposed by AI"}
-_INVISIBLE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏ -‮⁠-⁤﻿]")
-
-
-def visible_command(command: str) -> str:
-    """The command with control and invisible characters shown as escapes, so what you read
-    is what runs."""
-    return _INVISIBLE.sub(lambda m: f"\\u{ord(m.group()):04x}", command)
 
 
 class ConfirmDialog(QDialog):

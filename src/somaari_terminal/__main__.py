@@ -43,8 +43,14 @@ def _about(copy: bool) -> int:
         return 0
     text = about.debug_text()
     tool = openers.copy_to_clipboard(text)
+    sequence = None if tool else openers.osc52(text)
     if tool:
         print(f"Debug info copied to the clipboard ({tool}).")
+    elif sequence and sys.stdout.isatty():
+        # No clipboard tool or no display (SSH): ask the user's own terminal to copy it.
+        sys.stdout.write(sequence)
+        print("Debug info sent to your terminal's clipboard (OSC 52).")
+        print("Some terminals ignore it: if nothing was copied, run `somaari-terminal --about`.")
     else:
         print(text, end="")
         print("(No clipboard tool found: wl-copy, xclip, pbcopy or clip.exe. Copy the text above.)")
@@ -62,6 +68,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--copy", action="store_true", help="with --about: copy the debug info to the clipboard"
+    )
+    parser.add_argument(
+        "--cli",
+        action="store_true",
+        help="command-line mode in this terminal (the default when there is no display, e.g. SSH)",
     )
     parser.add_argument(
         "--profile",
@@ -84,9 +95,13 @@ def main(argv: list[str] | None = None) -> int:
 
         profiling.enable()
         profiling.phase("main")
-    from somaari_terminal.app import run
+    from somaari_terminal import app
 
-    return run()
+    if args.cli or not app.has_display():
+        from somaari_terminal.cli import run_cli  # never imports Qt
+
+        return run_cli(announce=not args.cli)
+    return app.run()
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import getpass
+import re
 import socket
 from enum import StrEnum
 from pathlib import Path
@@ -43,3 +44,13 @@ def display_path(path: Path, home: Path) -> str:
 def format_prompt(user: str, host: str, cwd: Path, home: Path) -> str:
     """`user@host:~/path $`, with the home dir shown as ~ (like bash's \\u@\\h:\\w)."""
     return f"{user}@{host}:{display_path(cwd, home)} $"
+
+
+ORIGIN_LABELS = {"user": "Typed by you", "ai": "Proposed by AI"}
+_INVISIBLE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏ -‮⁠-⁤﻿]")
+
+
+def visible_command(command: str) -> str:
+    """The command with control and invisible characters shown as escapes, so what you read
+    is what runs."""
+    return _INVISIBLE.sub(lambda m: f"\\u{ord(m.group()):04x}", command)

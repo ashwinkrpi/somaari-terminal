@@ -243,7 +243,7 @@ fi
 # --- Summary -----------------------------------------------------------------------------
 echo
 echo "somaari-terminal installed."
-echo "  run        : $RUN_SH   (from SSH: DISPLAY=:0 $RUN_SH)"
+echo "  run        : $RUN_SH   (from SSH: a prompt in the terminal; DISPLAY=:0 $RUN_SH opens the window)"
 echo "  menu entry : $DESKTOP_FILE"
 echo "  config     : $USER_CONFIG"
 echo "  data/logs  : $DATA_DIR"

@@ -243,3 +243,19 @@ def test_copy_to_clipboard_none_without_display_or_on_failure(monkeypatch):
     which = {"xclip": "/usr/bin/xclip"}.get
     assert openers.copy_to_clipboard("hi", {}, which) is None  # SSH session: no DISPLAY
     assert openers.copy_to_clipboard("hi", {"DISPLAY": ":0"}, which) is None  # xclip failed
+
+
+def test_about_copy_over_ssh_uses_osc52(monkeypatch, capsys):
+    """No clipboard tool, but a terminal: the debug info goes out as an OSC 52 escape."""
+    import base64
+    import sys
+
+    from somaari_terminal.__main__ import main
+
+    monkeypatch.setattr(openers, "copy_to_clipboard", lambda text: None)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    assert main(["--about", "--copy"]) == 0
+    out = capsys.readouterr().out
+    payload = out.split("\x1b]52;c;")[1].split("\x07")[0]
+    assert "app_name: somaari-terminal" in base64.b64decode(payload).decode()
+    assert "OSC 52" in out

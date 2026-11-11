@@ -95,6 +95,9 @@ The [guide](docs/GUIDE.md) covers the rest:
 | `open the pdf I downloaded yesterday` | AI picks from your real files |
 | `what does that error mean?` | Streams an AI answer (never runs anything) |
 
+Over SSH with no display, the same command gives you a prompt in your own terminal instead of
+the window: [Command-line mode](docs/GUIDE.md#command-line-mode-ssh-no-display).
+
 Everything else, from launching apps and `sudo` to History, Favourites and the Settings window:
 [Using the app](docs/GUIDE.md#-using-the-app). Every key:
 [docs/KEYBOARD-SHORTCUTS.md](docs/KEYBOARD-SHORTCUTS.md). Something not working:

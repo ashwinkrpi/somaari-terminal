@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Launch somaari-terminal from this checkout's venv. Works from any directory, the XFCE menu or SSH
-# (`DISPLAY=:0 ./run.sh`). Arguments are passed through, e.g. `./run.sh --check`.
+# (no display: a prompt in the terminal, same as `--cli`; `DISPLAY=:0 ./run.sh`: the window on the
+# Pi's desktop). Arguments are passed through, e.g. `./run.sh --check`.
 set -euo pipefail
 
 REPO_DIR="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"

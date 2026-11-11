@@ -72,6 +72,7 @@ class BuiltinResult:
     action: Action = Action.NONE
     cwd_changed: bool = False
     clipboard: str = ""
+    is_help: bool = False  # the help text: a front end may show its own instead
 
     def out(self, text: str) -> BuiltinResult:
         self.lines.append((text, LineKind.STDOUT))
@@ -305,7 +306,7 @@ def _exit(args: list[str], session: Session, _history: Sequence[str]) -> Builtin
 
 
 def _help(args: list[str], session: Session, _history: Sequence[str]) -> BuiltinResult:
-    res = BuiltinResult()
+    res = BuiltinResult(is_help=True)
     res.lines.extend((line, LineKind.SYSTEM) for line in HELP_TEXT.splitlines())
     return res
 

@@ -6,6 +6,7 @@ shell. open_url only accepts http(s); open_path refuses executables so xdg-open 
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import logging
 import os
@@ -97,6 +98,20 @@ def copy_to_clipboard(
             continue
         return argv[0]
     return None
+
+
+OSC52_MAX_BYTES = 74_000  # base64 payload cap many terminals apply (xterm: 100 000 total)
+
+
+def osc52(text: str) -> str | None:
+    """The escape sequence that asks the user's own terminal to copy `text` (works over SSH).
+
+    None when the text is too long for terminals to accept. Some terminals ignore it.
+    """
+    payload = base64.b64encode(text.encode()).decode("ascii")
+    if len(payload) > OSC52_MAX_BYTES:
+        return None
+    return f"\x1b]52;c;{payload}\x07"
 
 
 # --- URLs and search ---------------------------------------------------------------------------
