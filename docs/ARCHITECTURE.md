@@ -154,6 +154,14 @@ Read this when working on routing, security, AI or the executor. Update it as th
   (jev_smoke, generator_smoke, perf_bench, calibrate — dev tools, not imported by the app),
   tests/ (+ tests/acceptance/). GUI imports core, never the reverse; `app.py` is the only
   non-GUI module that imports Qt (lazily, to start the window).
+- **Controller (Stage 15):** `controller.py` (no Qt) sits between the core and the front ends. It
+  owns the Session, turn history, shell-history list, favourites and AI clients, and decides what
+  happens to each submitted line: route → Jev → chooser/generator → `security.validate` →
+  confirm → dispatch. A front end implements `controller.FrontEnd` (show a line, ask for
+  confirmation, run a `Job`, hand off, open a target, …). Blocking work is handed over as a
+  `Job`; the controller never starts threads or timers. `gui/main_window.py` is the Qt front end
+  (jobs on its worker pool); `output.py` holds the output kinds and prompt text both front ends
+  share.
 - **Paths:** user config `~/.config/somaari-terminal/config.yaml`; data/logs/history `~/.local/share/somaari-terminal/`.
   Repo on the dev Pi: `~/code/ai-projects/somaari-terminal` — app code and scripts must never depend on this location.
 - **Stack:** Python 3.11+, PySide6 6.8.x (pinned — glibc 2.36 on this Pi), pydantic v2, PyYAML,
