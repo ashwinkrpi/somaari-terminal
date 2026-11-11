@@ -509,6 +509,46 @@ def get_config() -> AppConfig:
     return load_config()
 
 
+# The settings the GUI's Settings dialog edits, as dotted keys; `config` in the CLI lists the
+# same ones (tests keep the two in step). Any other key can still be set by hand in the file.
+SETTINGS_KEYS = (
+    "ui.show_decisions",
+    "ui.timestamps",
+    "history.panel_commands",
+    "jev.enabled",
+    "router.act_threshold",
+    "router.ask_threshold",
+    "generator.providers",
+    "generator.models",
+    "ollama.enabled",
+    "ollama.model",
+    "ollama.host",
+    "privacy.allow_cloud",
+    "privacy.share_paths",
+    "privacy.share_filenames",
+    "privacy.output_chars",
+    "search.engine",
+    "browser.command",
+    "terminal.handoff_terminal",
+)
+
+
+def format_value(value: Any) -> str:
+    """A config value as it would be typed after `config set KEY` (CLI)."""
+    if isinstance(value, str):
+        return value if value else '""'
+    text = yaml.safe_dump(value, default_flow_style=True, width=1000).strip()
+    return text.removesuffix("...").strip()
+
+
+def parse_value(text: str) -> Any:
+    """YAML scalars and flow lists: true, 0.8, null, [openrouter, anthropic]; else the text."""
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError:
+        return text
+
+
 USER_FILE_HEADER = (
     "# somaari-terminal user settings: overrides config/default.yaml (nested sections merge).\n"
     "# The settings dialog rewrites this file; comments here are not kept.\n"

@@ -357,7 +357,7 @@ def test_full_screen_program_runs_on_the_terminal(monkeypatch, in_home):
 def test_handoff_goes_through_the_cli_not_a_terminal_window(monkeypatch, launches):
     ran = []
     cli = make_cli("less notes.txt", stdin_fd=99)
-    monkeypatch.setattr(cli, "_run_on_tty", lambda argv: ran.append(argv) or 0)
+    monkeypatch.setattr(cli, "run_on_tty", lambda argv: ran.append(argv) or 0)
     cli.run()
     assert ran and ran[0][-1] == "less notes.txt"
     assert launches == []  # no xfce4-terminal

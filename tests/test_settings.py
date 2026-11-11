@@ -192,3 +192,17 @@ def test_dialog_never_shows_keys(qtbot, dialog, monkeypatch):
     qtbot.addWidget(d)
     assert all(secret not in e.text() for e in d.findChildren(QLineEdit))
     assert all("key" not in k for k in d.values())
+
+
+def test_cli_config_lists_exactly_the_dialog_settings(qtbot):
+    """`config` in the CLI (config.SETTINGS_KEYS) and the dialog edit the same keys, and a
+    value written by `config set` is what the dialog then shows."""
+    from somaari_terminal.config import SETTINGS_KEYS, save_user_settings
+
+    dialog = SettingsDialog(AppConfig())
+    qtbot.addWidget(dialog)
+    assert set(dialog.values()) == set(SETTINGS_KEYS)
+    cfg = save_user_settings({"ui.timestamps": True, "search.engine": "google"})
+    dialog.load(cfg)
+    assert dialog.values()["ui.timestamps"] is True
+    assert dialog.values()["search.engine"] == "google"

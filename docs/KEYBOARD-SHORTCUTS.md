@@ -133,6 +133,27 @@ Get here with **Ctrl+2** (History), **Ctrl+3** (Favourites) or **F6**.
 | **Delete favourite?** | **Alt+Y** deletes · **Esc** or **Enter** keeps it (No is the default) |
 | **Settings** | **Tab** between fields · **Ctrl+Tab** between tabs · **Space** ticks a box · **Enter** saves · **Esc** cancels |
 
+## Command-line mode
+
+[Command-line mode](GUIDE.md#command-line-mode-ssh-no-display) (`--cli`, or SSH with no
+display) has no window, so none of the keys above apply. The prompt uses your terminal and
+readline's usual keys.
+
+| Key | Action |
+|---|---|
+| **Enter** | Run the line |
+| **Up** / **Down** | Step through history |
+| **Ctrl+R** | Search history as you type (**Ctrl+R** again for the next match, **Enter** to take it) |
+| **Tab** | Complete a command or path; press it twice to list the choices |
+| **Ctrl+A** / **Ctrl+E** | Start / end of the line |
+| **Ctrl+W** / **Ctrl+U** / **Ctrl+K** | Delete the word before the cursor / to the start / to the end |
+| **Ctrl+C** | At the prompt: clear the line. While a command runs: stop it. While the AI is thinking: cancel the wait |
+| **Ctrl+D** | On an empty line: leave. While a command runs: end of input for that command |
+| a number, then **Enter** | Pick from a numbered list of choices (**Enter** alone cancels) |
+| **y** then **Enter** | Approve a command that asks `Run this? [y/N]` (anything else cancels) |
+
+History and Favourites are commands there: `history [N]`, `!N`, and `fav` (see the guide).
+
 ## Keyboard-only walkthrough
 
 1. Type `ls` and press **Enter**. It appears at the top of History.

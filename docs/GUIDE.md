@@ -313,6 +313,26 @@ and **Ctrl+D** on an empty line (or `exit`) leaves. While a command runs, what y
 it, so `sudo` asks for its password there. It is light: no window toolkit is loaded, nothing
 runs while the prompt waits, and it starts in about 0.3 s on a Pi 5.
 
+The side panel, Settings window and status bar become commands. They print plain lines, and
+none of them runs anything by itself:
+
+| Command | Does |
+|---|---|
+| `history [N]` | Lists your history (last N). `!N` puts entry N on the line to edit or send |
+| `fav` | Lists your favourites, numbered |
+| `fav add [--name NAME] [COMMAND]` | Keeps a command; with no command, the last one you ran |
+| `fav run N` or `fav run NAME` | Puts that favourite on the line, to edit or send |
+| `fav rm N` · `fav mv N up\|down` · `fav rename N NAME` | Removes (asks first), moves or names one |
+| `config` | Shows the settings the Settings window has, with their values |
+| `config get KEY` · `config set KEY VALUE` | Reads or changes one, e.g. `config set ui.timestamps true`. A bad value is refused and nothing is written |
+| `config edit` | Opens your config file in `$VISUAL` / `$EDITOR` (else nano, vi). If the edit is not valid, the old file is kept |
+| `status` | Jev, the AI generator, Ollama (checked only if enabled) and the current folder |
+| `help` | What works in command-line mode |
+
+Favourites and history are the same files the window uses, so a favourite added over SSH is in
+the window's panel the next time it starts, and the other way round. `settings`, `panel` and
+`theme` exist only in the window; typed here, they say so.
+
 `DISPLAY=:0 ./run.sh` still opens the window on the Pi's own screen.
 
 ### Run options

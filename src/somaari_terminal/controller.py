@@ -283,6 +283,7 @@ class Controller:
         self.generator_status: str = GenStatus.NONE
         self.ollama_text = OLLAMA_OFF
         self.ollama_checking = False
+        self.jev_called = False  # a Jev request was made this session (status came from it)
         self._init_generator_status(notify=False)
         self._timing: profiling.InputTimer | None = None  # --profile: the line being handled
         self._confirming = False
@@ -513,6 +514,7 @@ class Controller:
         job.on_done = lambda: self._on_job_done(job)
         self.job = job
         self.job_command = text
+        self.jev_called = True
         self.set_run_state(RunState.ROUTING)
         self.ui.start_job(job)
         self._time_step("routing shown")

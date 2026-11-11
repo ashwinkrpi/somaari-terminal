@@ -31,7 +31,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol, TextIO
 
-from somaari_terminal import __version__, completion, openers, security
+from somaari_terminal import __version__, cli_commands, completion, openers, security
 from somaari_terminal.config import AppConfig, ConfigError
 from somaari_terminal.controller import (
     EDIT_SCHEME,
@@ -237,6 +237,7 @@ class Cli:
         self.tty_out = out_tty
         self.ctl = Controller(self, config)
         self.commands: dict[str, CliCommand] = {}  # CLI-only commands by first word
+        self.single_words: dict[str, CliCommand] = {}  # …and those that are the whole line
         self.reader = reader if reader is not None else ReadlineReader(self._complete)
         self._recall: list[str] = []
         self._prefill = ""
@@ -245,6 +246,7 @@ class Cli:
         self._at_line_start = True
         self._tty_saved: list | None = None  # the terminal's settings while a command runs
         self._user_home = Path.home()
+        cli_commands.install(self)  # fav, config, status, the CLI's own help
 
     @staticmethod
     def _isatty(stream: TextIO) -> bool:
@@ -299,15 +301,23 @@ class Cli:
         """One submitted line: a CLI-only command, or a request for the controller."""
         if not line.strip():
             return
+        if cli_commands.recall(self, line):  # !N: onto the line, and not into history
+            return
         self._remember(line)
-        words = line.split()
-        command = self.commands.get(words[0])
+        command = self.local_command(line)
         if command is not None:
             self.ctl.expire_chooser()
-            command(self, words[1:], line)
+            command(self, line.split()[1:], line)
             return
         self.ctl.submit(line)
         self._answer_choosers()
+
+    def local_command(self, line: str) -> CliCommand | None:
+        """The CLI-only command this line names, if any (`fav …`, `config …`, `status`)."""
+        words = line.split()
+        if len(words) == 1 and words[0] in self.single_words:
+            return self.single_words[words[0]]
+        return self.commands.get(words[0])
 
     def _remember(self, line: str) -> None:
         """Up/Down recall, like the GUI's input: no blank lines, no consecutive duplicates."""
@@ -321,14 +331,14 @@ class Cli:
     def _answer_choosers(self) -> None:
         """A chooser is open: ask for its number now (Enter cancels). One may lead to another."""
         while (count := self.ctl.choice_count) and not self._closing:
-            answer = self._ask(f"Choose 1–{count} (Enter = cancel): ").strip()
+            answer = self.ask(f"Choose 1–{count} (Enter = cancel): ").strip()
             if answer.isdigit() and 1 <= int(answer) <= count:
                 self.ctl.choose_number(int(answer))
             else:
                 self.ctl.expire_chooser()
                 self.show_line("cancelled — nothing was run", OutputKind.SYSTEM)
 
-    def _ask(self, prompt: str) -> str:
+    def ask(self, prompt: str) -> str:
         """A short answer; Ctrl+C, Ctrl+D or no terminal count as an empty answer."""
         self.fresh_line()
         try:
@@ -548,7 +558,7 @@ class Cli:
         term = self.config.terminal
         try:
             shell = resolve_shell(term.shell)
-            code = self._run_on_tty([shell, "-c", command])
+            code = self.run_on_tty([shell, "-c", command])
         except (ExecutorError, OSError) as e:
             self.show_line(str(e), OutputKind.STDERR)
             return None
@@ -556,7 +566,7 @@ class Cli:
         self.show_line(f"[exit {code}]", OutputKind.SYSTEM)
         return "ran on the terminal"
 
-    def _run_on_tty(self, argv: list[str]) -> int:
+    def run_on_tty(self, argv: list[str]) -> int:
         """Run with the terminal as its own; Ctrl+C goes to it, not to us. Blocks until it ends."""
         fd = self.stdin_fd
         saved = None
@@ -592,7 +602,7 @@ class Cli:
         self.show_line("Why:")
         for reason in result.reasons or ["(no reason)"]:
             self.show_line(f"  • {reason}")
-        answer = self._ask(CONFIRM_PROMPT).strip().lower()
+        answer = self.ask(CONFIRM_PROMPT).strip().lower()
         self.ctl.confirm_done(result, answer in ("y", "yes"))
 
     def open_target(self, decision: RouteDecision) -> Opened:
@@ -602,7 +612,7 @@ class Cli:
         return open_headless(decision, self.config, session.cwd)
 
     def pick_file(self) -> None:
-        path = self._ask("File to open (Enter = cancel): ").strip()
+        path = self.ask("File to open (Enter = cancel): ").strip()
         if path:
             self.ctl.open_file(os.path.expanduser(path))
         else:
