@@ -2,7 +2,7 @@
 
 Read this when working on routing, security, AI or the executor. Update it as the design evolves.
 
-- **Routing order:** builtins (cd, export, clear, history, exit, help) → deterministic detector
+- **Routing order:** builtins (cd, pwd, export, unset, clear, history, exit, help, about) → deterministic detector
   (URL, existing path, search prefix, app alias, clear shell command) → Jev. `router.route_local()`
   (builtins + `detector.detect()`, GUI thread, fast) returns a `RouteOutcome` or None; None →
   `router.route_ai()` on the worker pool. `router.route()` chains both for scripts/tests. Opening
@@ -123,12 +123,14 @@ Read this when working on routing, security, AI or the executor. Update it as th
     and `~` expansion from the session env, `cd` tracking, and unwrapping of sudo/env/xargs/
     `bash -c`/eval/`find -exec` (patterns.py has the list syntax). Unparseable text still gets a
     fallback hard-block scan.
-- **GUI flow for shell commands:** `MainWindow.run_shell(command, origin)` → validate → allow:
-  dispatch; confirm: `ConfirmDialog` (window-modal, Cancel default, Enter never approves; Alt+R = Run once, Alt+C/Esc = Cancel) → dispatch
-  on "Run once"; block: `blocked: …` line + dialog with Close only. Dispatch = external terminal if
+- **Flow for shell commands:** `Controller.run_shell(command, origin)` → validate → allow:
+  dispatch; confirm: the front end's `confirm()` — in the GUI `ConfirmDialog` (window-modal, Cancel default, Enter never approves; Alt+R = Run once, Alt+C/Esc = Cancel) → dispatch
+  on "Run once" (in the CLI: the same reasons, then `Run this? [y/N]`); block: `blocked: …` line +
+dialog with Close only (the CLI never prompts). Dispatch = external terminal if
   `executor.handoff_reason` names a full-screen program (also under sudo) or a root shell
   (`sudo -i`, `su`), or `result.privileged` with `terminal.privileged_in_handoff`; else the PTY
-  executor. sudo itself runs in the PTY view.
+  executor. sudo itself runs in the PTY view. The CLI's hand-off runs the program on the user's own
+  tty in the foreground instead of a terminal window.
 - **Executor:** PTY + new process group. Stop = SIGINT → SIGTERM → SIGKILL to the group.
   The stdout PTY is the controlling terminal, in cooked mode: while a command runs the input line
   writes to it (`CommandRunner.write_input`; Ctrl+D = EOF), and a password prompt (echo off, line
@@ -148,7 +150,8 @@ Read this when working on routing, security, AI or the executor. Update it as th
   `scripts/calibrate.py` joins `jev-decisions.jsonl` (current `questions_version` only by
   default) with a hand-labelled CSV and prints accuracy and suggested `router.act/ask_threshold`;
   it never edits config.
-- **Layout:** src/somaari_terminal/ (core, router, context, profiling), src/somaari_terminal/ai/ (jev_questions,
+- **Layout:** src/somaari_terminal/ (core, router, context, profiling, controller, cli,
+  cli_commands, favourites, shell_history, output), src/somaari_terminal/ai/ (jev_questions,
   jev_client, decision_log, generator, openrouter_client, anthropic_client, ollama_client),
   src/somaari_terminal/gui/, prompts/ (LLM prompts: command_generator.txt, answer.txt), scripts/
   (jev_smoke, generator_smoke, perf_bench, calibrate — dev tools, not imported by the app),
@@ -170,6 +173,8 @@ Read this when working on routing, security, AI or the executor. Update it as th
   `cli_commands.py` (Stage 17) holds its CLI-only commands — `fav`, `!N`, `config`, `status` —
   which replace the side panel, Settings dialog and status bar and share their data files.
 - **Paths:** user config `~/.config/somaari-terminal/config.yaml`; data/logs/history `~/.local/share/somaari-terminal/`.
+  `install.sh` links `~/.local/bin/somaari-terminal` → the checkout's `run.sh` (only a free path or
+  an existing link to a `run.sh` is written; `uninstall.sh` removes it only if it points here).
   Repo on the dev Pi: `~/code/ai-projects/somaari-terminal` — app code and scripts must never depend on this location.
 - **Stack:** Python 3.11+, PySide6 6.8.x (pinned — glibc 2.36 on this Pi), pydantic v2, PyYAML,
   python-dotenv, platformdirs, tree-sitter + tree-sitter-bash (security parser, lazy), TypeSafe SDK,

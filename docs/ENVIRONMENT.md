@@ -67,6 +67,7 @@ Needed by Qt ≥ 6.5's xcb plugin: libxcb-cursor0, libegl1, libgl1, libxkbcommon
 - Shell for the PTY executor: `bash` (predictable for AI-generated commands), even though the
   login shell may differ. Make it configurable.
 - AI generator (decided after this inspection, see ARCHITECTURE.md): Claude API → OpenRouter.
+  Later reversed: OpenRouter `openrouter/free` is tried first, Claude is the fallback.
   Ollama stays optional/off; if enabled, prefer a small (≤3B) model.
 
 **Risks**

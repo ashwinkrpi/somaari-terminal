@@ -67,7 +67,7 @@
   <h2 id="requirements">Requirements</h2>
   <ul>
     <li>Raspberry Pi 5 (reference machine: 8 GB, Debian 12 / Twister OS, XFCE)</li>
-    <li>Linux with an X11 session</li>
+    <li>Linux with an X11 session for the window; over SSH it runs as a prompt in your terminal</li>
     <li>Python 3.11 or newer with <code>venv</code> (<code>sudo apt install python3-venv</code> if missing)</li>
     <li><code>xdg-open</code> (<code>xdg-utils</code>)</li>
   </ul>
@@ -76,9 +76,11 @@
 <pre><code>git clone https://github.com/ashwinkrpi/somaari-terminal.git
 cd somaari-terminal
 ./install.sh
-./run.sh            # or: XFCE menu → System → somaari-terminal</code></pre>
+somaari-terminal        # or ./run.sh, or XFCE menu → System → somaari-terminal
+somaari-terminal --cli  # command-line mode (the default over SSH)</code></pre>
   <p><code>install.sh</code> never uses sudo and installs nothing system-wide: it creates a
-  virtual environment in the checkout, your config and data folders, and a menu entry.
+  virtual environment in the checkout, your config and data folders, a menu entry and the
+  <code>~/.local/bin/somaari-terminal</code> command.
   Remove it with <code>./uninstall.sh</code>.</p>
 
   <h2 id="keys">API keys (all optional)</h2>

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install somaari-terminal for the current user: venv, config/data dirs, .env, XFCE menu entry.
+# Install somaari-terminal for the current user: venv, config/data dirs, .env, XFCE menu entry and
+# the ~/.local/bin/somaari-terminal command.
 # Idempotent: safe to re-run after `git pull`. Never uses sudo; never overwrites your config or .env.
 set -euo pipefail
 
@@ -240,9 +241,30 @@ if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || note "update-desktop-database failed (menu may refresh on next login)"
 fi
 
+# --- Command on PATH ---------------------------------------------------------------------
+# ~/.local/bin/somaari-terminal -> run.sh, so `somaari-terminal` and `somaari-terminal --cli`
+# work from any shell without activating the venv. Only a free path or a link to a run.sh
+# (ours, or an older checkout's) is (re)written; anything else there is left alone.
+BIN_DIR="$HOME/.local/bin"
+BIN_LINK="$BIN_DIR/$APP"
+COMMAND_DESC="$RUN_SH"
+if [[ -L "$BIN_LINK" && "$(basename -- "$(readlink -- "$BIN_LINK")")" == run.sh ]] || [[ ! -e "$BIN_LINK" && ! -L "$BIN_LINK" ]]; then
+    step "Linking $BIN_LINK to $RUN_SH"
+    mkdir -p "$BIN_DIR"
+    ln -sfn -- "$RUN_SH" "$BIN_LINK"
+    COMMAND_DESC="$APP   (or $APP --cli for the prompt)"
+    case ":${PATH:-}:" in
+        *":$BIN_DIR:"*) ;;
+        *) note "$BIN_DIR is not on your PATH yet: log out and in again (Debian's ~/.profile adds it when it exists), or use $RUN_SH" ;;
+    esac
+else
+    note "Left $BIN_LINK alone: it is not a link to run.sh; start the app with $RUN_SH"
+fi
+
 # --- Summary -----------------------------------------------------------------------------
 echo
 echo "somaari-terminal installed."
+echo "  command    : $COMMAND_DESC"
 echo "  run        : $RUN_SH   (from SSH: a prompt in the terminal; DISPLAY=:0 $RUN_SH opens the window)"
 echo "  menu entry : $DESKTOP_FILE"
 echo "  config     : $USER_CONFIG"

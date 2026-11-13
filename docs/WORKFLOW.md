@@ -13,8 +13,14 @@ flowchart LR
         TV[terminal_view]
         CD[confirm_dialog]
         SD[settings_dialog]
+        SP[side_panel]
         WK[worker.WorkerPool]
     end
+    subgraph CLIF["command-line mode (no Qt)"]
+        CLI[cli.Cli]
+        CC[cli_commands]
+    end
+    CTL["controller.Controller"]
     subgraph Core["core (no Qt)"]
         RT[router]
         BI[builtins]
@@ -29,6 +35,8 @@ flowchart LR
         SE[session]
         CFG[config]
         RD[redact]
+        FV[favourites]
+        SH[shell_history]
     end
     subgraph AI["ai/"]
         JC[jev_client + jev_questions]
@@ -39,47 +47,65 @@ flowchart LR
         OLC[ollama_client]
     end
 
-    MW --> RT --> BI & DT
+    MW & CLI --> CTL
+    CLI --> CC --> FV & CFG
+    CTL --> RT --> BI & DT
     RT --> JC --> DL
     RT --> CA
-    MW --> GEN --> ORC & ANC & OLC
-    MW --> SEC --> EX
-    MW --> OP
-    MW --> CX --> HI
+    CTL --> GEN --> ORC & ANC & OLC
+    CTL --> SEC --> EX
+    CTL --> OP
+    CTL --> CX --> HI
+    CTL --> FV & SH
     MW --> WK
-    MW --> TV & CD & SD
-    MW --> CO
+    MW --> TV & CD & SD & SP
+    MW & CLI --> CO
     BI --> SE
 ```
 
-Dependencies only go one way. GUI modules import core and ai/, never the other way round.
-`app.py` is the only non-GUI module that touches Qt, and it imports Qt lazily to start the window.
+`controller.py` decides what happens to each line; the window (`MainWindow`) and the
+command-line prompt (`cli.Cli`) are two front ends that implement its `FrontEnd` protocol (show
+a line, confirm, run a `Job`, hand off, open a target, …). Dependencies only go one way: front
+ends import the controller, core and ai/, never the other way round. `app.py` is the only
+non-GUI module that touches Qt, and it imports Qt lazily to start the window; command-line mode
+never imports Qt.
 
 ## 2. Startup
 
 ```mermaid
 sequenceDiagram
-    participant U as run.sh / .desktop
-    participant M as __main__
+    participant U as somaari-terminal / run.sh / .desktop
+    participant M as __main__.main()
+    participant C as cli.run_cli()
     participant A as app.run()
     participant W as MainWindow
-    U->>M: somaari-terminal [--profile | --check]
-    M->>A: run()
-    A->>A: has_display()? else exit 1 (hint: DISPLAY=:0)
-    A->>A: get_config() (default.yaml + ~/.config/somaari-terminal/config.yaml); ConfigError → exit 2
-    A->>A: setup_logging + setup_decision_log (redacted JSONL)
-    A->>A: envfile.load_api_keys() (only the 3 known keys)
-    A->>W: import Qt + MainWindow, build, show()
-    W-->>W: after show: security.warm() + Ollama probe (only if enabled) on the worker pool
-    A->>A: app.exec() — the event loop
+    U->>M: somaari-terminal [--cli | --check | --about | --version | --profile]
+    M->>M: --version / --about / --check → print and exit
+    alt --cli, or app.has_display() is false
+        M->>C: run_cli() (one "no display here" line unless --cli)
+        C->>C: config, logging, API keys, Controller; readline prompt (no Qt)
+    else display set
+        M->>A: run()
+        A->>A: get_config() (default.yaml + ~/.config/somaari-terminal/config.yaml); ConfigError → exit 2
+        A->>A: setup_logging + setup_decision_log (redacted JSONL)
+        A->>A: envfile.load_api_keys() (only the 3 known keys)
+        A->>W: import Qt + MainWindow, build, show()
+        W-->>W: after show: security.warm() + Ollama probe (only if enabled) on the worker pool
+        A->>A: app.exec() — the event loop
+    end
 ```
+
+`~/.local/bin/somaari-terminal` (made by `install.sh`) is a link to `run.sh`, which activates the
+checkout's venv and runs `python -m somaari_terminal` with the same arguments.
 
 Heavy modules (TypeSafe SDK, httpx2, tree-sitter) are imported the first time they
 are used, not at startup.
 
 ## 3. The main input pipeline
 
-Everything starts at `MainWindow._on_submit()` when Enter is pressed.
+Everything starts at `Controller.submit()` when Enter is pressed: the front end echoes the
+prompt and line, and the command-line prompt first takes its own commands (`fav`, `!N`, `config`,
+`status`, and the GUI-only words, which print "GUI only").
 
 ```mermaid
 flowchart TD
@@ -113,16 +139,16 @@ Anything the detector can't place goes to Jev.
 ## 4. Builtins and session
 
 `builtins.run_builtin()` handles simple lines only: `cd`, `pwd`, `export`, `unset`, `clear`,
-`history`, `exit` and `help`. They change the per-window `Session` (cwd and env), not the app
-process. The prompt and status bar cwd update afterwards. Any line with pipes, redirects and so
+`history`, `exit`, `help` and `about`. They change the controller's `Session` (cwd and env), not
+the app process. The prompt and status bar cwd update afterwards. Any line with pipes, redirects and so
 on returns None and goes through the normal pipeline.
 
 ## 5. AI routing (Jev)
 
 ```mermaid
 sequenceDiagram
-    participant MW as MainWindow (GUI)
-    participant WK as Worker (pool)
+    participant MW as Controller
+    participant WK as Job (GUI: worker pool; CLI: inline)
     participant RT as router.route_ai
     participant J as JevClient
     participant G as Generator
@@ -181,8 +207,8 @@ refuses to open executables.
 
 ```mermaid
 sequenceDiagram
-    participant MW as MainWindow
-    participant WK as Worker
+    participant MW as Controller
+    participant WK as Job
     participant GEN as Generator
     participant P as Providers
     MW->>MW: build_generator_context (request, OS, shell, folder, recent_turns)
@@ -235,8 +261,9 @@ flowchart TD
     R -- yes --> H{ai_risk_hint?}
     H -- yes --> CONF
     H -- no --> ALLOW
-    BLOCK["BLOCK: red 'blocked: …' + Close-only dialog"]
-    CONF["CONFIRM: ConfirmDialog, Cancel is default, Enter never approves"] -- Run once --> DISP
+    BLOCK["BLOCK: red 'blocked: …' + Close-only dialog (CLI: no prompt)"]
+    CONF["CONFIRM: GUI ConfirmDialog (Cancel default, Enter never approves);
+    CLI Run this? [y/N] (default No)"] -- Run once / y --> DISP
     CONF -- Cancel --> KEEP[command back into input]
     ALLOW[ALLOW] --> DISP["_dispatch()"]
 ```
@@ -251,11 +278,12 @@ fallback hard-block scan.
 flowchart LR
     D["_dispatch()"] --> P{"handoff_reason(): full-screen program
     (also under sudo) or root shell?"}
-    P -- yes --> T["launch_in_terminal() → xfce4-terminal"]
-    P -- no --> R["CommandRunner on worker pool:
+    P -- yes --> T["GUI: launch_in_terminal() → xfce4-terminal
+    CLI: runs on the user's own tty, terminal mode restored after"]
+    P -- no --> R["CommandRunner (GUI: worker pool; CLI: inline):
     PTY per stream (stdout PTY = controlling tty), new process group"]
     R --> S[stdout/stderr chunks → TerminalView]
-    I["Enter while running → write_input()"] --> R
+    I["GUI: Enter while running · CLI: keys as typed → write_input()"] --> R
     R --> M["password prompt (echo off) → masked input"]
     R --> F["footer (exit code, time) + OutputSummarizer → ResultSummary"]
 ```
@@ -304,6 +332,10 @@ all (it gets a local-only chooser).
   Favourites are kept in `favourites.json`. A row is only ever put into the input or submitted
   like typed input, so it goes through the same pipeline (§3) and security gate (§9).
   Everything is reachable from the keyboard; see [KEYBOARD-SHORTCUTS.md](KEYBOARD-SHORTCUTS.md).
+- **Command-line commands** (`cli_commands.py`): `fav …` and `!N` stand in for the side panel,
+  `config …` for the Settings window (same validation and file as `save_user_settings()`), and
+  `status` for the status bar, checked only when typed. `fav run` and `!N` only put the command on
+  the line, so it still goes through §3 and §9 when sent.
 - **Openers** (`openers.py`) launch detached with no shell: http(s) URLs, files and folders via
   xdg-open (never executables), `.desktop` apps, and web search in the configured engine/browser.
 
@@ -317,3 +349,8 @@ all (it gets a local-only chooser).
 Workers send results back to the GUI thread through Qt signals (`output`, `finished`, `failed`,
 `done`). A cancelled worker never emits `finished`, so a late answer from an abandoned job is
 thrown away.
+
+In command-line mode there is no pool: jobs run inline on the main thread while the prompt shows
+`thinking…`, and Ctrl+C cancels them. While a command runs, one helper thread (`cli-input`,
+blocked in `select()`) passes typed keys to its PTY and turns Ctrl+C into a stop; it ends with the
+command. Nothing runs while the prompt waits.

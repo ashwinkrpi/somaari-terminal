@@ -215,6 +215,59 @@ def test_uninstall_leaves_foreign_desktop_file(fake_repo, home):
     assert "not written by install.sh" in result.stdout
 
 
+def bin_link(home: Path) -> Path:
+    return home / ".local" / "bin" / "somaari-terminal"
+
+
+def test_install_links_command_and_uninstall_removes_it(fake_repo, home):
+    result = run_script(fake_repo, home, "install.sh", "--skip-pip")
+    assert result.returncode == 0, result.stderr
+    link = bin_link(home)
+    assert link.is_symlink() and os.readlink(link) == str(fake_repo / "run.sh")
+    assert "command    : somaari-terminal   (or somaari-terminal --cli" in result.stdout
+
+    # Re-running keeps one link; the link starts the app (run.sh resolves the checkout).
+    assert run_script(fake_repo, home, "install.sh", "--skip-pip").returncode == 0
+    run = subprocess.run(  # noqa: S603 - the link install.sh just made
+        [str(link), "--version"], capture_output=True, text=True, timeout=60, check=False
+    )
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.startswith("somaari-terminal ")
+
+    result = run_script(fake_repo, home, "uninstall.sh", "--keep-data")
+    assert result.returncode == 0, result.stderr
+    assert not link.is_symlink() and "Removed " + str(link) in result.stdout
+
+
+def test_install_replaces_link_from_older_checkout(fake_repo, home, tmp_path):
+    link = bin_link(home)
+    link.parent.mkdir(parents=True)
+    link.symlink_to(tmp_path / "old checkout" / "run.sh")
+    assert run_script(fake_repo, home, "install.sh", "--skip-pip").returncode == 0
+    assert os.readlink(link) == str(fake_repo / "run.sh")
+
+
+def test_install_and_uninstall_leave_foreign_command_alone(fake_repo, home):
+    link = bin_link(home)
+    link.parent.mkdir(parents=True)
+    link.write_text("#!/bin/sh\necho someone else's\n")
+    result = run_script(fake_repo, home, "install.sh", "--skip-pip")
+    assert result.returncode == 0, result.stderr
+    assert "Left " + str(link) + " alone" in result.stdout
+    assert "command    : " + str(fake_repo / "run.sh") in result.stdout
+
+    result = run_script(fake_repo, home, "uninstall.sh", "--keep-data")
+    assert result.returncode == 0, result.stderr
+    assert link.read_text() == "#!/bin/sh\necho someone else's\n"
+
+
+def test_install_notes_bin_dir_missing_from_path(fake_repo, home):
+    result = run_script(fake_repo, home, "install.sh", "--skip-pip")
+    assert result.returncode == 0, result.stderr
+    # The temp HOME's ~/.local/bin is never on the test PATH.
+    assert "is not on your PATH yet" in result.stdout
+
+
 def test_run_sh_passes_args(home):
     result = run_script(REPO, home, "run.sh", "--version")
     assert result.returncode == 0, result.stderr

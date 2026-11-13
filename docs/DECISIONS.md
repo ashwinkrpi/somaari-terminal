@@ -154,7 +154,7 @@ Decisions:
 - 2026-09-28 — `DESTRUCTIVE_RISK_THRESHOLD = 0.5` is display-only now ("may change system state");
   Stage 8 turns it into `security.validate(…, ai_risk_hint=True)`, which can only raise a verdict.
 - 2026-09-28 — Decision log: separate rotating `logs/jev-decisions.jsonl` on its own logger (outside
-  the `somaari_ai` tree). One line per request: ts, redacted input (≤500 chars), model, request_id,
+  the `somaari_terminal` tree). One line per request: ts, redacted input (≤500 chars), model, request_id,
   `questions_version` (hash of the question text, so data from different wordings stays apart),
   answer, probabilities, confidence, destructive_risk, gate, thresholds used, latency_ms,
   input_tokens — or `error` kind. Off with `jev.log_decisions: false` or `logging.enabled: false`.
@@ -163,7 +163,7 @@ Decisions:
 - 2026-09-28 — Stop while Jev is thinking abandons the lookup at once (the HTTP call can't be
   interrupted; its answer is dropped). `done` from an abandoned worker no longer resets the current
   job. — The prompt must not wait up to `router.timeout_s`.
-- 2026-09-28 — `.env` loading (`envfile.py`): repo-root `.env`, then `~/.config/somaari-ai/.env`;
+- 2026-09-28 — `.env` loading (`envfile.py`): repo-root `.env`, then `~/.config/somaari-terminal/.env`;
   only the three known key names are copied into `os.environ`, never overriding what is already set.
   Called from `app.run()` and the smoke script, never from config or tests. — Other `.env` entries
   must not reach child processes.
@@ -292,7 +292,7 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   pure-hex secrets without a known prefix or a secret-named variable are not masked.
 - 2026-09-27 — Colon form (`name: value`) skips the bare words `pass`/`pwd`. — Avoids masking output
   like `Tests pass: 12`. `KEY`-named fields (e.g. "sort key: name") may still be over-masked; accepted.
-- 2026-09-27 — Logging goes to the `somaari_ai` logger tree only (propagate off), JSONL with UTC ms
+- 2026-09-27 — Logging goes to the `somaari_terminal` logger tree only (propagate off), JSONL with UTC ms
   timestamps; redaction runs on the final formatted message and tracebacks. — Third-party libraries
   can't bypass redaction by writing to our file, and `%`-args are redacted after interpolation.
 - 2026-09-27 — `--check` is read-only (creates no dirs) and exits 2 on invalid config. — Safe to run
@@ -580,7 +580,7 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 
 ## Install, run and launcher (Stage 11)
 
-- 2026-09-29 — `install.sh` writes `~/.config/somaari-ai/config.yaml` as a *commented-out* copy of
+- 2026-09-29 — `install.sh` writes `~/.config/somaari-terminal/config.yaml` as a *commented-out* copy of
   `config/default.yaml`, not a live copy as the plan said. — User lists replace the defaults
   (they don't merge), so a live copy would freeze today's `security.user_confirm`,
   `ai_readonly_deny`, etc., and later safety fixes in `default.yaml` would never apply. The
@@ -599,14 +599,14 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   printed).
 - 2026-09-29 — `.desktop`: `Exec` is the absolute `run.sh` path computed at install time, quoted
   and escaped per the Desktop Entry spec only when it has special characters; `Icon` is the
-  absolute path of `assets/somaari-ai.svg` (nothing copied into icon themes, so uninstall has one
-  file to remove). `StartupWMClass=somaari-ai` matches `setDesktopFileName`. A marker line
-  `X-Somaari-AI-Installer=install.sh` lets `uninstall.sh` refuse to delete an entry it didn't write.
+  absolute path of `assets/somaari-terminal.svg` (nothing copied into icon themes, so uninstall has one
+  file to remove). `StartupWMClass=somaari-terminal` matches `setDesktopFileName`. A marker line
+  `X-Somaari-Terminal-Installer=install.sh` lets `uninstall.sh` refuse to delete an entry it didn't write.
 - 2026-09-29 — An existing `.env` with loose permissions gets a warning, not a `chmod`: the
   installer only sets modes on files it creates.
 - 2026-09-29 — `uninstall.sh` asks (y/N) before removing config and data; with no terminal it
   keeps them. `--yes` / `--keep-data` for non-interactive use. It never touches the checkout,
-  `.venv` or the repo `.env`, and deletes only directories named `somaari-ai`.
+  `.venv` or the repo `.env`, and deletes only directories named `somaari-terminal`.
 - 2026-09-29 — The window uses the same SVG via `QApplication.setWindowIcon` (Qt's SVG image plugin
   ships in PySide6-Essentials) so the panel/taskbar icon matches the menu.
 - 2026-10-23 — `install.sh --slim` (opt-in) deletes the PySide6 files the app never loads,
@@ -627,7 +627,7 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 
 ## Performance (Stage 12)
 
-- 2026-09-29 — `--profile` logs through the `somaari_ai.profile` logger (stderr and the app
+- 2026-09-29 — `--profile` logs through the `somaari_terminal.profile` logger (stderr and the app
   log, both redacted) and prints only phase/step names, route labels and numbers, never the
   typed text. When the flag is off every hook returns early. Startup times count from process
   start (`/proc/self/stat`), so interpreter and import time are included. `/proc` is read with
@@ -721,7 +721,7 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
   exactly like typed input. While a command is running and takes input, rows are neither inserted
   nor run (the text would go to that command's stdin). While routing/thinking, they are only
   inserted.
-- 2026-10-04 — Favourites live in `~/.local/share/somaari-ai/favourites.json`: a JSON list of
+- 2026-10-04 — Favourites live in `~/.local/share/somaari-terminal/favourites.json`: a JSON list of
   `{name, command}` (pydantic, extra fields forbidden), 0600 in a 0700 dir. It is loaded once and
   rewritten whole from a versioned snapshot on the worker pool, so an older snapshot never
   overwrites a newer one. — It is small user data, not config: the settings dialog rewrites
@@ -800,7 +800,7 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 
 ## 2026-10-12 pip-audit in CI (separate Audit workflow)
 - Decision: `.github/workflows/audit.yml` installs the runtime deps only (`pip install .`, no `[dev]`) and runs pip-audit from its own venv against them (`PIPAPI_PYTHON_LOCATION`). Push, PR, weekly cron. pip-audit is CI-only, not a project dependency.
-- Reason: dev tools never reach users, so auditing them adds noise. Weekly because advisories appear without code changes; separate from ci.yml so the cron doesn't rerun the GUI tests. pip and setuptools are upgraded first: Python 3.11's venv seeds setuptools 66.x, which has open advisories and isn't a runtime dependency. No `--strict`: somaari-ai isn't on PyPI and would always fail it.
+- Reason: dev tools never reach users, so auditing them adds noise. Weekly because advisories appear without code changes; separate from ci.yml so the cron doesn't rerun the GUI tests. pip and setuptools are upgraded first: Python 3.11's venv seeds setuptools 66.x, which has open advisories and isn't a runtime dependency. No `--strict`: somaari-terminal isn't on PyPI and would always fail it.
 
 ## 2026-10-14 Guide screenshots rendered offscreen by a script
 - Decision: `scripts/screenshots.py` builds the real `MainWindow` with `QT_QPA_PLATFORM=offscreen`, a throwaway HOME of sample files, user/host shown as `pi@raspberrypi`, and the test fakes for Jev and the generator (fake keys, no network); launches are recorded, not run. Dialogs are composited onto the dimmed window. Output: `docs/images/*.png`.
@@ -809,9 +809,9 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 ## 2026-10-16 About section from somaari-common
 - Decision: new dependency `somaari-common @ git+https://github.com/ashwinkrpi/somaari-common#subdirectory=python` (standard library only, tiny, unversioned, tracks `main`). `about.py` adds the app's version, build stamp, XDG paths and AI names, then uses its `collect`/`as_text`. Key dependencies reported: PySide6-Essentials, pydantic, typesafe-sdk, anthropic, tree-sitter. AI provider/model list the generator providers in the order they are tried (Ollama only when `ollama.enabled`) plus TypeSafe Jev when routing is on, and `; cloud off` when `privacy.allow_cloud` is false. Names only, never keys or hosts.
 - Reason: ABOUT_SPEC.md makes developer info and the debug fields shared across all somaari apps, so they are never retyped here. Trade-off: installing now needs GitHub reachable (pip fetches it from git), and `main` can change under us; re-run install.sh to pick up changes.
-- Decision: one version source, `somaari_ai.__version__`; pyproject has `dynamic = ["version"]`. ship.py updates `__init__.py` only when pyproject is dynamic (still supports the two-file layout).
+- Decision: one version source, `somaari_terminal.__version__`; pyproject has `dynamic = ["version"]`. ship.py updates `__init__.py` only when pyproject is dynamic (still supports the two-file layout).
 - Reason: `importlib.metadata` would read the editable install's metadata, which goes stale after a bump until reinstall; `__version__` is always current.
-- Decision: build commit/date are stamped by install.sh (`scripts/stamp_build.py` → git-ignored `src/somaari_ai/_build_info.json` with version, 12-char commit, UTC date). A stamp whose version differs from `__version__` is ignored (`dev`/`unknown`).
+- Decision: build commit/date are stamped by install.sh (`scripts/stamp_build.py` → git-ignored `src/somaari_terminal/_build_info.json` with version, 12-char commit, UTC date). A stamp whose version differs from `__version__` is ignored (`dev`/`unknown`).
 - Reason: install.sh is this app's build step. Every push bumps the version, so a `git pull` without reinstalling would otherwise show the old commit; ignoring it shows `dev` rather than a wrong commit.
 - Decision: `--about` text is wrapped to 80 columns. The "Copy debug info" block is exactly the spec format, one line per field, so long values (key_dependencies, ai_provider) are not wrapped there.
 - Reason: the spec fixes the copied format for pasting into issues; wrapping it would break parsing.
@@ -833,7 +833,7 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 
 ## 2026-10-19 Recall and History panel come from the shell's own history file
 - Decision: `shell_history.py` finds the login shell (passwd entry, else $SHELL) and its file: `history.shell_history_file`, else $HISTFILE, else the last `HISTFILE=` in the shell's rc files, else the default (zsh ~/.zsh_history/.histfile, bash ~/.bash_history, fish $XDG_DATA_HOME/fish/fish_history, tcsh ~/.history, ksh ~/.sh_history, mksh ~/.mksh_history; sh/dash none). Recall and the panel show it, re-read on change through QFileSystemWatcher (inotify, no polling). Commands that run (user or AI, after policy and confirmation) and shell builtins are appended in the shell's format (zsh EXTENDED_HISTORY + metafied bytes, bash `#time` lines when the file uses them, fish `- cmd:`, tcsh `#+time`), redacted, with one O_APPEND write. ksh/mksh files are binary: read best-effort, never written. A line typed with a leading space is not saved (HIST_IGNORE_SPACE). Natural-language requests stay in this session's Up/Down recall but are never written. `history/commands` is no longer read or written (an old file is left in place).
-- Reason: the user removed a leaked line from ~/.zsh_history and it stayed in somaari-ai's own copy; one source of truth means a deleted line is gone everywhere, and the user chose to have somaari-ai write back to it like a real terminal. Reads take the writer's lock and include still-queued commands, and a read started before the latest command ran is discarded and redone, so the panel never drops a command that just ran.
+- Reason: the user removed a leaked line from ~/.zsh_history and it stayed in somaari-terminal's own copy; one source of truth means a deleted line is gone everywhere, and the user chose to have somaari-terminal write back to it like a real terminal. Reads take the writer's lock and include still-queued commands, and a read started before the latest command ran is discarded and redone, so the panel never drops a command that just ran.
 - Multi-line history entries are shown and recalled as one line (the input is a QLineEdit).
 
 ## 2026-11-11 The input flow lives in controller.py, behind a front-end Protocol
@@ -862,3 +862,7 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 - Full-screen TUI with side panels, fuzzy pickers (fzf), text-mode browsing (w3m/lynx), a live status line, syntax-highlighted input, mouse support: each adds RAM/CPU or a dependency.
 - Re-reading the shell history file while the CLI is open (the GUI does, through Qt's inotify watcher).
 - Live favourites sync between an open window and a CLI session.
+
+## 2026-11-13 install.sh links ~/.local/bin/somaari-terminal to run.sh
+- Decision: `install.sh` makes `~/.local/bin/somaari-terminal` a symlink to the checkout's `run.sh`; `uninstall.sh` removes it. It is written only when the path is free or already a symlink to a file named `run.sh` (ours, or a moved checkout's); anything else is left alone and reported. Uninstall removes it only when it points to this checkout's `run.sh`.
+- Reason: the command existed only in `.venv/bin`, so `somaari-terminal --cli` over SSH failed unless the venv was activated. `~/.local/bin` is user-level (no sudo) and on PATH by default on Debian once it exists (`~/.profile`), so install.sh notes when it isn't on PATH yet. A symlink to `run.sh` rather than to `.venv/bin/somaari-terminal` keeps one launch path (venv activation, `.env` handling) for the menu, the command and SSH.

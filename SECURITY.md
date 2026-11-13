@@ -6,7 +6,7 @@ Please report security issues privately through GitHub's
 [private vulnerability reporting](https://github.com/ashwinkrpi/somaari-terminal/security/advisories/new)
 (Security tab → "Report a vulnerability"). Don't open a public issue.
 
-Useful to include: the version (`.venv/bin/somaari-terminal --version`), Pi model and OS, what you
+Useful to include: the output of `somaari-terminal --about` (version, Pi model and OS), what you
 typed, and what ran or what you expected to be blocked.
 
 ## Supported versions

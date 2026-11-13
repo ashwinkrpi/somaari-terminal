@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Remove the somaari-terminal menu entry and, after asking, its config and data dirs.
+# Remove the somaari-terminal menu entry and command and, after asking, its config and data dirs.
 # Never touches this checkout (.venv, .env, source) or anything else. No sudo.
 set -euo pipefail
 
@@ -7,9 +7,9 @@ usage() {
     cat <<'EOF'
 Usage: ./uninstall.sh [--yes | --keep-data]
 
-  (no option)   remove the menu entry, then ask before removing config and data
+  (no option)   remove the menu entry and command, then ask before removing config and data
   --yes         also remove config and data without asking
-  --keep-data   remove only the menu entry
+  --keep-data   remove only the menu entry and the ~/.local/bin/somaari-terminal command
 EOF
 }
 
@@ -50,6 +50,16 @@ remove_desktop_file() {
 }
 remove_desktop_file "$DESKTOP_FILE"
 [[ ! -f "$APPS_DIR/somaari-ai.desktop" ]] || remove_desktop_file "$APPS_DIR/somaari-ai.desktop"
+
+# The ~/.local/bin command install.sh made: only a link to this checkout's run.sh.
+REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+BIN_LINK="$HOME/.local/bin/$APP"
+if [[ -L "$BIN_LINK" && "$(readlink -- "$BIN_LINK")" == "$REPO_DIR/run.sh" ]]; then
+    rm -f -- "$BIN_LINK"
+    echo "Removed $BIN_LINK"
+elif [[ -e "$BIN_LINK" || -L "$BIN_LINK" ]]; then
+    echo "Left $BIN_LINK alone: it does not point to $REPO_DIR/run.sh"
+fi
 
 # ask <question>: y/N; defaults to N when there is no terminal to ask on.
 ask() {

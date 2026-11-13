@@ -33,7 +33,7 @@
           fill="#61afef"/>
   </g>
   <text x="72" y="248" font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif"
-        font-size="64" font-weight="700" fill="#e6e6e6" letter-spacing="-1">somaari<tspan fill="#61afef">-ai</tspan></text>
+        font-size="50" font-weight="700" fill="#e6e6e6" letter-spacing="-1">somaari<tspan fill="#61afef">-terminal</tspan></text>
   <text x="74" y="294" font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif"
         font-size="22" fill="#9da5b4">A smart terminal for the Raspberry Pi 5.</text>
   <text x="74" y="328" font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif"

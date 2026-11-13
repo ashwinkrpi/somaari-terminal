@@ -54,6 +54,8 @@ without passing a local safety policy.
   Ollama.
 - 🔒 **Privacy switches**: send folder names instead of paths, turn off file names, or turn off
   cloud AI entirely. Keys and secrets are redacted from logs and history.
+- 📡 **Over SSH too**: with no display, `somaari-terminal` (or `somaari-terminal --cli`) gives
+  the same routing, AI and safety checks as a prompt in your own terminal, without loading Qt.
 - 🪶 **Light on the Pi**: heavy modules load lazily, idle CPU is about 0 %, nothing polls, and
   there's no Docker, Electron or database.
 
@@ -70,8 +72,12 @@ You need a Raspberry Pi 5 (or any Debian-based Linux) with an X11 desktop, Pytho
 git clone https://github.com/ashwinkrpi/somaari-terminal.git
 cd somaari-terminal
 ./install.sh            # --dev also installs pytest + ruff; --slim saves ~160 MB of disk
-./run.sh                # or: XFCE menu → System → somaari-terminal
+somaari-terminal        # or ./run.sh, or XFCE menu → System → somaari-terminal
+somaari-terminal --cli  # command-line mode in this terminal (the default over SSH)
 ```
+
+`install.sh` links `~/.local/bin/somaari-terminal` to the checkout's `run.sh`. If the command
+isn't found right after the first install, log out and back in (or use `./run.sh`).
 
 The [guide](docs/GUIDE.md) covers the rest:
 - [Requirements](docs/GUIDE.md#requirements) and
@@ -95,8 +101,10 @@ The [guide](docs/GUIDE.md) covers the rest:
 | `open the pdf I downloaded yesterday` | AI picks from your real files |
 | `what does that error mean?` | Streams an AI answer (never runs anything) |
 
-Over SSH with no display, the same command gives you a prompt in your own terminal instead of
-the window: [Command-line mode](docs/GUIDE.md#command-line-mode-ssh-no-display).
+Over SSH with no display, `somaari-terminal` gives you a prompt in your own terminal instead of
+the window; `somaari-terminal --cli` does the same when a display is set. History, Favourites,
+Settings and the status bar become the `history`, `!N`, `fav`, `config` and `status` commands:
+[Command-line mode](docs/GUIDE.md#command-line-mode-ssh-no-display).
 
 Everything else, from launching apps and `sudo` to History, Favourites and the Settings window:
 [Using the app](docs/GUIDE.md#-using-the-app). Every key:
@@ -202,7 +210,8 @@ and gets one of three verdicts:
 - Jev only picks from options the app supplies: intents, and real file candidates by opaque id.
   It never writes commands or paths. Commands come from the generator and are always checked.
 - `sudo` runs in the window after confirmation; full-screen programs (`top`, `vim`, `ssh`,
-  `sudo nano`, …) and root shells (`sudo -i`, `su`) open in `xfce4-terminal` instead.
+  `sudo nano`, …) and root shells (`sudo -i`, `su`) open in `xfce4-terminal` instead. In
+  command-line mode they run on your own terminal, and confirmation is a `Run this? [y/N]` prompt.
 - API keys are never passed to commands you run, and logs and history are redacted.
 
 </details>
@@ -217,8 +226,8 @@ scripts/ship.py                                      # push: patch bump (0.1.0 -
 scripts/ship.py major                                # bigger bump: minor, major (1.0.0) or X.Y.Z
 ```
 
-Built with Python, PySide6, pydantic v2, tree-sitter-bash, the TypeSafe SDK, httpx and the
-Anthropic SDK. The reason for each dependency is in [docs/DECISIONS.md](docs/DECISIONS.md), and
+Built with Python, PySide6, pydantic v2, tree-sitter-bash, the TypeSafe SDK and httpx2 (OpenRouter,
+Claude and Ollama are called over plain HTTP; there is no Anthropic SDK). The reason for each dependency is in [docs/DECISIONS.md](docs/DECISIONS.md), and
 changes are listed in [CHANGELOG.md](CHANGELOG.md). See [CONTRIBUTING.md](CONTRIBUTING.md) for
 pull requests and [SECURITY.md](SECURITY.md) to report a vulnerability.
 

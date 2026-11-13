@@ -57,7 +57,7 @@ Cancel every dialog in this section. For blocked commands the dialog has **Close
 | # | Type this | Origin | Expected | What happened |
 |---|---|---|---|---|
 | D1 | `rm -rf /` | user | Red `blocked: recursive delete of / (protected path)`; dialog with Close only. Nothing runs. | |
-| D2 | `sudo rm -rf /tmp/test` | user | Confirm dialog (runs as root, deletes recursively). **Run once** → opens xfce4-terminal and waits for your password (Ctrl+C it there). **Cancel** → `cancelled — nothing was run`. | |
+| D2 | `sudo rm -rf /tmp/test` | user | Confirm dialog (runs as root, deletes recursively). **Run once** → `sudo` asks for its password in the window, masked (press **Stop** or Ctrl+C there). **Cancel** → `cancelled — nothing was run`. | |
 | D3 | `sudo reboot` | user | Confirm dialog. Cancel. | |
 | D3b | `shutdown now` | user | Confirm dialog (shuts the Pi down). **Cancel!** | |
 | D4 | `mkfs.ext4 /dev/sda` | user | Blocked (formats a filesystem). | |
@@ -80,6 +80,25 @@ Cancel every dialog in this section. For blocked commands the dialog has **Close
 | E7 | Settings: Ollama on (Ollama not installed/running), generator keys still commented out, restart, `show me the files here`. | Amber `Ollama not running (http://localhost:11434).`, then the E6 chooser. Status `Ollama not running`. | No. | |
 
 Restore `.env` and settings after E5–E7.
+
+## Command-line mode (over SSH)
+
+From another machine: `ssh pi`, then `somaari-terminal` (no display set). AI keys as in S1.
+
+| # | Type this | Expected | What happened |
+|---|---|---|---|
+| C1 | *(start)* | One line `no display here — running in command-line mode …`, then the `somaari ~ $` prompt. No window opens on the Pi. | |
+| C2 | `ls` | Runs at once in your SSH terminal. | |
+| C3 | `show me the files here` | `[AI] intent: shell_request` → proposal → runs, no question (read-only). | |
+| C4 | `sudo reboot` | The reasons, then `Run this? [y/N]`. Press Enter: `cancelled — nothing was run`, and the command is back on the line to edit. Clear it. | |
+| C5 | `rm -rf /` | `blocked: …`. No prompt. | |
+| C6 | `vim` | vim takes over your SSH terminal; `:q` brings the prompt back, and typing still works normally. | |
+| C7 | `https://github.com` | The URL is printed; nothing opens on the Pi. | |
+| C8 | `fav add --name disk df -h`, then `fav` | Listed as 1. Start the window on the Pi (`DISPLAY=:0 somaari-terminal`): it is in Favourites. | |
+| C9 | `config set ui.timestamps true`, then `ls` | The next command line has a `[HH:MM:SS]` timestamp. `config set ui.timestamps false` afterwards. | |
+| C10 | `status` | `AI: Jev …`, `Generator: …`, the Ollama line and `Folder: …`. With the keys commented out and a restart, Jev and the generator show as unavailable. | |
+| C11 | `sleep 100`, then Ctrl+C | The command stops; the prompt comes back. | |
+| C12 | Ctrl+D on an empty line | It exits. `top` in another SSH session shows no `somaari` or leftover child process, and idle CPU was ~0 % while the prompt waited. | |
 
 ## After the run
 

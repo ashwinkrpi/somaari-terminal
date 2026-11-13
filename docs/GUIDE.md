@@ -69,12 +69,17 @@ For how it works inside, privacy, the security model and development, see the [R
 git clone https://github.com/ashwinkrpi/somaari-terminal.git
 cd somaari-terminal
 ./install.sh            # --dev also installs pytest + ruff; --slim saves ~160 MB of disk
-./run.sh                # or: XFCE menu → System → somaari-terminal
+somaari-terminal        # or ./run.sh, or XFCE menu → System → somaari-terminal
 ```
 
-From SSH: `./run.sh` gives a prompt in your terminal
-([command-line mode](#command-line-mode-ssh-no-display)); `DISPLAY=:0 ./run.sh` opens the window
-on the Pi's desktop (its session must be logged in).
+`somaari-terminal` works from any folder once `~/.local/bin` is on your PATH. Debian's
+`~/.profile` adds it at login when the folder exists, so after the very first install you may
+need to log out and back in; until then, `./run.sh` in the checkout does the same.
+
+From SSH: `somaari-terminal` gives a prompt in your terminal
+([command-line mode](#command-line-mode-ssh-no-display)); `somaari-terminal --cli` forces that
+mode when a display is set. `DISPLAY=:0 somaari-terminal` opens the window on the Pi's desktop
+(its session must be logged in).
 
 ### What install.sh does
 
@@ -90,6 +95,9 @@ It's safe to re-run and never uses sudo. Nothing is installed system-wide.
   keys are empty. It shows key names only.
 - Writes the menu entry `~/.local/share/applications/somaari-terminal.desktop` (System / Utility),
   pointing at this checkout's `run.sh`.
+- Links `~/.local/bin/somaari-terminal` to this checkout's `run.sh`, so `somaari-terminal` and
+  `somaari-terminal --cli` work without activating the venv. A file already there that isn't
+  such a link is left alone (and reported); a link from an older checkout is updated.
 - With `--slim`: deletes the ~160 MB of PySide6 the app never loads (Qt Designer, Linguist, QML
   and Quick, headers, translations), bringing `.venv` from ~356 MB to ~196 MB. It checks that Qt
   still starts first and puts everything back if not. It's remembered: later `./install.sh`
@@ -107,8 +115,9 @@ Your `.env`, `config.yaml`, history and favourites are kept.
 
 ### Uninstall
 
-`./uninstall.sh` removes the menu entry and asks before deleting config and data. `--yes` deletes
-them without asking; `--keep-data` removes only the menu entry. It leaves the checkout alone;
+`./uninstall.sh` removes the menu entry and the `~/.local/bin/somaari-terminal` link, then asks
+before deleting config and data. `--yes` deletes them without asking; `--keep-data` removes only
+the menu entry and the link. It leaves the checkout alone;
 delete that folder to remove the rest.
 
 ---
@@ -137,7 +146,8 @@ every option. Put your overrides in `~/.config/somaari-terminal/config.yaml`:
 - Nested sections merge, lists replace, and unknown keys are rejected.
 - The [Settings window](#settings-window) edits the common options. Saving rewrites the file
   without comments.
-- `./run.sh --check` validates your config and names any bad key.
+- `somaari-terminal --check` validates your config and names any bad key.
+- In command-line mode, `config set KEY VALUE` and `config edit` change it with the same checks.
 
 ### Config sections
 
@@ -288,12 +298,16 @@ folder. It never pings cloud services.
 
 ### Command-line mode (SSH, no display)
 
-Run `somaari-terminal` (or `./run.sh`) in an SSH session with no display and you get a prompt in
-your own terminal instead of the window. `--cli` forces it when a display is set.
+Run `somaari-terminal` in an SSH session with no display and you get a prompt in your own
+terminal instead of the window, with a one-line note saying so. `somaari-terminal --cli` starts
+it anywhere, even when a display is set (for example in a terminal on the Pi's desktop, or over
+`ssh -X`). From the checkout, `./run.sh` and `./run.sh --cli` do the same.
 
 ```text
 $ ssh pi
-$ ./run.sh
+$ somaari-terminal
+no display here — running in command-line mode (`help` lists what works)
+somaari-terminal 1.1.1 — type a shell command, `help` or `about`. Ctrl+D or `exit` leaves.
 somaari ~ $ how much disk is free?
 ```
 
@@ -333,16 +347,20 @@ Favourites and history are the same files the window uses, so a favourite added 
 the window's panel the next time it starts, and the other way round. `settings`, `panel` and
 `theme` exist only in the window; typed here, they say so.
 
-`DISPLAY=:0 ./run.sh` still opens the window on the Pi's own screen.
+`DISPLAY=:0 somaari-terminal` still opens the window on the Pi's own screen.
 
 ### Run options
 
+`./run.sh` in the checkout takes the same options as `somaari-terminal`.
+
 | Command | Does |
 |---|---|
-| `./run.sh --check` | Prints resolved paths and validates your config |
-| `./run.sh --cli` | Command-line mode in this terminal (the default when there is no display) |
-| `./run.sh --about` | Prints version, developer and debug info (`--about --copy` copies the debug info with wl-copy/xclip, through your terminal over SSH, or prints it if none works) |
-| `./run.sh --profile` | Prints startup and per-command timings (see [PERFORMANCE.md](PERFORMANCE.md)) |
+| `somaari-terminal` | The window, or command-line mode when there is no display |
+| `somaari-terminal --cli` | Command-line mode in this terminal, even when a display is set |
+| `somaari-terminal --check` | Prints resolved paths and validates your config |
+| `somaari-terminal --version` | Prints the version |
+| `somaari-terminal --about` | Prints version, developer and debug info (`--about --copy` copies the debug info with wl-copy/xclip, through your terminal over SSH, or prints it if none works) |
+| `somaari-terminal --profile` | Prints startup and per-command timings (see [PERFORMANCE.md](PERFORMANCE.md)) |
 
 ---
 
@@ -353,10 +371,20 @@ the window's panel the next time it starts, and the other way round. `settings`,
 <details>
 <summary><b>Using it over SSH</b></summary>
 
-With no display, `./run.sh` starts [command-line mode](#command-line-mode-ssh-no-display) in your
-SSH terminal. To open the window on the Pi's own screen instead, run `DISPLAY=:0 ./run.sh` (the
-Pi's desktop session must be logged in). With `ssh -X` a display is set, so the window is tried
-over X forwarding: use `./run.sh --cli` for the prompt.
+With no display, `somaari-terminal` starts [command-line mode](#command-line-mode-ssh-no-display)
+in your SSH terminal. To open the window on the Pi's own screen instead, run
+`DISPLAY=:0 somaari-terminal` (the Pi's desktop session must be logged in). With `ssh -X` a
+display is set, so the window is tried over X forwarding: use `somaari-terminal --cli` for the
+prompt.
+</details>
+
+<details>
+<summary><b><code>somaari-terminal: command not found</code></b></summary>
+
+`install.sh` puts the command in `~/.local/bin`. If that folder didn't exist when you logged in,
+it isn't on your PATH yet: log out and back in, or add `export PATH="$HOME/.local/bin:$PATH"` to
+your shell's rc file. `./run.sh` in the checkout always works. If `install.sh` said it left
+`~/.local/bin/somaari-terminal` alone, something else already uses that name.
 </details>
 
 <details>
@@ -370,7 +398,7 @@ new location.
 <details>
 <summary><b>Config errors</b></summary>
 
-`./run.sh --check` names the bad key.
+`somaari-terminal --check` names the bad key.
 </details>
 
 **Running commands**
