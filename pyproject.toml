@@ -29,7 +29,7 @@ dependencies = [
     # HTTP client for OpenRouter, Claude and Ollama; already pulled in by typesafe-sdk
     "httpx2>=2.13,<3",
     # Shared About section data/collector; unversioned, tracks main — see docs/DECISIONS.md
-    "somaari-common @ git+https://github.com/ashwinkrpi/somaari-common#subdirectory=python",
+    "somaari-common @ git+https://github.com/ashwinkrpi/somaari-site#subdirectory=common/python",
 ]
 
 [project.optional-dependencies]
