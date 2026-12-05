@@ -1,4 +1,4 @@
-"""About section (somaari-common/docs/ABOUT_SPEC.md): fields, format, secrets, build stamp."""
+"""About section (somaari-site/common/docs/ABOUT_SPEC.md): fields, format, secrets, build stamp."""
 
 from __future__ import annotations
 

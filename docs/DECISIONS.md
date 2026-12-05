@@ -866,3 +866,11 @@ Ollama ([api.md](https://github.com/ollama/ollama/blob/main/docs/api.md)): `/api
 ## 2026-11-13 install.sh links ~/.local/bin/somaari-terminal to run.sh
 - Decision: `install.sh` makes `~/.local/bin/somaari-terminal` a symlink to the checkout's `run.sh`; `uninstall.sh` removes it. It is written only when the path is free or already a symlink to a file named `run.sh` (ours, or a moved checkout's); anything else is left alone and reported. Uninstall removes it only when it points to this checkout's `run.sh`.
 - Reason: the command existed only in `.venv/bin`, so `somaari-terminal --cli` over SSH failed unless the venv was activated. `~/.local/bin` is user-level (no sudo) and on PATH by default on Debian once it exists (`~/.profile`), so install.sh notes when it isn't on PATH yet. A symlink to `run.sh` rather than to `.venv/bin/somaari-terminal` keeps one launch path (venv activation, `.env` handling) for the menu, the command and SSH.
+
+## 2026-11-27 somaari-common moved to common/python in somaari-site
+- Decision: `pyproject.toml` installs `somaari-common @ git+https://github.com/ashwinkrpi/somaari-site#subdirectory=common/python` (replacing the standalone `ashwinkrpi/somaari-common` repository).
+- Reason: `somaari-common`, `somaari-site` and `somaari-docs` were merged into `somaari-site`; the distribution name (`somaari-common`) and Python module (`somaari_about`) are unchanged.
+
+## 2026-12-01 Child PTY sessions restore SIGHUP to SIG_DFL
+- Decision: `_prepare_child()` in `executor.py` resets `SIGHUP` to `SIG_DFL` before `TIOCSCTTY`.
+- Reason: Python's `subprocess.Popen(..., restore_signals=True)` only restores `SIGPIPE`/`SIGXFSZ`/`SIGXFZ`, leaving `SIGHUP` ignored when the app itself is started under `nohup` or a signal-ignoring session; without resetting it, leftover background jobs ignore the cleanup `SIGHUP` on shell exit.

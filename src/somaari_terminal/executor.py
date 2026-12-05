@@ -83,12 +83,15 @@ def _prepare_slave(fd: int, columns: int, rows: int) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
 
 
-def _take_controlling_tty() -> None:
-    """In the child, after setsid: make stdin (the stdout PTY) its controlling terminal.
+def _prepare_child() -> None:
+    """In the child, after setsid: reset SIGHUP and make stdin (the stdout PTY) controlling.
 
-    sudo/su/doas read passwords from /dev/tty; without one sudo fails ("a terminal is required").
-    Runs between fork and exec, so it does nothing but one ioctl.
+    Python's restore_signals=True leaves SIGHUP alone, so launching the app with SIGHUP ignored
+    (e.g. nohup) would stop the exit SIGHUP from ending leftover background jobs.
+    sudo/su/doas read passwords from /dev/tty; without TIOCSCTTY sudo fails ("a terminal is
+    required"). Runs between fork and exec, touching no Python locks.
     """
+    signal.signal(signal.SIGHUP, signal.SIG_DFL)
     fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
 
@@ -215,7 +218,7 @@ class CommandRunner:
                     env=self.env,
                     start_new_session=True,
                     close_fds=True,
-                    preexec_fn=_take_controlling_tty,  # noqa: PLW1509 (one ioctl, no Python locks)
+                    preexec_fn=_prepare_child,  # noqa: PLW1509 (one signal reset + ioctl, no locks)
                 )
             except OSError as e:
                 raise ExecutorError(f"cannot start {shell}: {e.strerror}") from e

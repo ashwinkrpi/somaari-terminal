@@ -1,6 +1,7 @@
 # Release process (private)
 PUBLIC_RELEASE_PLAN.md
 docs/release-report.md
+docs/manual-release-steps.md
 
 # Secrets and local config
 .env
@@ -39,6 +40,7 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+uv.lock
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/

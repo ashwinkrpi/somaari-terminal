@@ -142,3 +142,5 @@
 - [2026-11-13] README banner and docs/DECISIONS.md use the somaari-terminal name — the banner still read somaari-ai after the rename
 - [2026-11-13] `install.sh` links `~/.local/bin/somaari-terminal` to `run.sh` (`uninstall.sh` removes it), so `somaari-terminal` and `somaari-terminal --cli` work from any shell — the command was only in `.venv/bin` and was not found unless the venv was active
 - [2026-11-13] Docs in sync with the code: README, GUIDE and the website show `somaari-terminal --cli` and the new command; WORKFLOW/ARCHITECTURE describe the controller and the two front ends; ACCEPTANCE gets command-line mode rows and sudo-in-the-window; README no longer lists the removed Anthropic SDK — several still described the pre-Stage 15 window-only flow
+- [2026-11-27] `somaari-common` dependency moved to `ashwinkrpi/somaari-site#subdirectory=common/python` — `somaari-common`, `somaari-site` and `somaari-docs` merged into one repository
+- [2026-12-01] `executor.py` resets `SIGHUP` to `SIG_DFL` before spawning commands, and stale `uv.lock` is git-ignored — leftover background jobs now still hang up when the app starts with `SIGHUP` ignored (e.g. `nohup`)

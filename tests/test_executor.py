@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import sys
 import threading
 import time
@@ -44,12 +45,23 @@ def joined(events, stream=None):
     return "".join(text for _, s, text in events if stream is None or s is stream)
 
 
+def _is_zombie(pid: int) -> bool:
+    """True if `pid` has exited and is only waiting for PID 1 to reap it (seen in containers)."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        return stat[stat.rfind(")") + 2 :].startswith("Z")
+    except OSError:
+        return True
+
+
 def pid_gone(pid, within=2.0):
     deadline = time.monotonic() + within
     while time.monotonic() < deadline:
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
+            return True
+        if _is_zombie(pid):
             return True
         time.sleep(0.02)
     return False
@@ -144,6 +156,17 @@ def test_resolve_shell_uses_path():
 
 def test_leftover_background_job_is_hung_up(session):
     result, events = run("sleep 30 & echo $!", session)
+    assert result.returncode == 0
+    assert pid_gone(int(joined(events).strip()))
+
+
+def test_leftover_background_job_is_hung_up_when_sighup_ignored(session):
+    prev = signal.getsignal(signal.SIGHUP)
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        result, events = run("sleep 30 & echo $!", session)
+    finally:
+        signal.signal(signal.SIGHUP, prev)
     assert result.returncode == 0
     assert pid_gone(int(joined(events).strip()))
 

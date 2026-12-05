@@ -1,8 +1,9 @@
-"""About block and debug info, as specified by somaari-common/docs/ABOUT_SPEC.md.
+"""About block and debug info, as specified by somaari-site/common/docs/ABOUT_SPEC.md.
 
 Developer info, the debug field list, the collector and redaction come from somaari-common
-(somaari_about); this module adds the app's version, build stamp, paths and the configured AI
-provider/model names (never keys or URLs). No network, never raises, no GUI imports.
+(somaari_about, installed from somaari-site/common/python); this module adds the app's version,
+build stamp, paths and the configured AI provider/model names (never keys or URLs). No network,
+never raises, no GUI imports.
 """
 
 from __future__ import annotations
