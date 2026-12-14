@@ -581,13 +581,18 @@ class OutputTail:
     def feed(self, chunk: str) -> None:
         if not self.limit:
             return
-        from somaari_terminal.ansi import AnsiParser, Text
+        from somaari_terminal.ansi import AnsiParser
 
         if self._parser is None:
             self._parser = AnsiParser()
-        for token in self._parser.feed(chunk):
-            self._text += token.text if isinstance(token, Text) else "\n"
-        self._text = self._text[-self.limit :]
+        parts = self._parser.feed_plain(chunk)
+        if not parts:
+            return
+        joined = "\n".join(parts)
+        if len(joined) >= self.limit:
+            self._text = joined[-self.limit :]
+        else:
+            self._text = (self._text + joined)[-self.limit :]
 
     @property
     def text(self) -> str:

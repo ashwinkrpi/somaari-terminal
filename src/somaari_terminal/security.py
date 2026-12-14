@@ -14,6 +14,7 @@ The only I/O is shutil.which() (is this `pip` inside the active venv?). No Qt.
 
 from __future__ import annotations
 
+import functools
 import posixpath
 import re
 import shlex
@@ -31,8 +32,8 @@ from somaari_terminal.config import SecurityConfig
 from somaari_terminal.patterns import (
     CommandPattern,
     has_flag,
-    matches_anywhere,
-    matches_leading,
+    matches_anywhere_parts,
+    matches_leading_parts,
     parse_pattern,
     split_args,
 )
@@ -222,6 +223,23 @@ PIPE_TO_SHELL_TEXT = re.compile(
 GLOB = re.compile(r"[*?\[]")
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
+_PIP_PROG_RE = re.compile(r"pip3?(\.\d+)?")
+_PYTHON_PROG_RE = re.compile(r"python3?(\.\d+)?")
+_FALLBACK_HOME_RE = re.compile(r"\$\{?HOME\}?")
+
+
+@functools.lru_cache(maxsize=64)
+def _compiled_regexes(patterns: tuple[str, ...]) -> tuple[re.Pattern[str], ...]:
+    return tuple(re.compile(p) for p in patterns)
+
+
+@functools.lru_cache(maxsize=64)
+def _rules_by_program(patterns: tuple[str, ...]) -> dict[str, tuple[CommandPattern, ...]]:
+    grouped: dict[str, list[CommandPattern]] = {}
+    for raw in patterns:
+        pat = parse_pattern(raw)
+        grouped.setdefault(pat.program, []).append(pat)
+    return {prog: tuple(items) for prog, items in grouped.items()}
 
 
 @dataclass(frozen=True)
@@ -361,9 +379,7 @@ class _Analysis:
         self.frame = _Frame()
         cfg = ctx.config
         self.protected = self._protected_paths(cfg.protected_paths)
-        self.device_res = [
-            re.compile(p) for p in (*BUILTIN_DEVICE_PATTERNS, *cfg.block_device_patterns)
-        ]
+        self.device_res = _compiled_regexes((*BUILTIN_DEVICE_PATTERNS, *cfg.block_device_patterns))
 
     def _protected_paths(self, extra: Sequence[str]) -> list[str]:
         out = [*BUILTIN_PROTECTED, self.home]
@@ -949,7 +965,8 @@ def _fallback_segment(analysis: _Analysis, tokens: list[str]) -> None:
 def _fallback_word(analysis: _Analysis, tok: str) -> Word:
     if tok == "~" or tok.startswith("~/"):
         tok = analysis.home + tok[1:]
-    tok = re.sub(r"\$\{?HOME\}?", analysis.home, tok)
+    if "$" in tok:
+        tok = _FALLBACK_HOME_RE.sub(analysis.home, tok)
     return None if ("$" in tok or "`" in tok) else tok
 
 
@@ -984,7 +1001,7 @@ def _hard_blocks(a: _Analysis, cmd: _Cmd) -> list[str]:
         out.append(f"`{prog}` formats a filesystem")
     elif prog == "find":
         out += _find_blocks(a, cmd)
-    for target, how in _write_targets(cmd, positionals):
+    for target, how in _write_targets(cmd, positionals, options):
         if a.is_device(target, cmd.cwd):
             out.append(f"writes to disk device {target} ({how})")
         elif a.is_boot(target, cmd.cwd):
@@ -992,7 +1009,9 @@ def _hard_blocks(a: _Analysis, cmd: _Cmd) -> list[str]:
     return out
 
 
-def _write_targets(cmd: _Cmd, positionals: list[Word]) -> list[tuple[Word, str]]:
+def _write_targets(
+    cmd: _Cmd, positionals: list[Word], options: Sequence[str]
+) -> list[tuple[Word, str]]:
     prog, args = cmd.program, cmd.args
     if prog == "dd":
         return [(x[3:], "dd of=") for x in args if x is not None and x.startswith("of=")]
@@ -1003,7 +1022,6 @@ def _write_targets(cmd: _Cmd, positionals: list[Word]) -> list[tuple[Word, str]]
         if dest is not None:
             return [(dest, prog)]
         return [(positionals[-1], prog)] if len(positionals) >= 2 else []
-    options = split_args(args)[1]
     if prog == "sed" and (has_flag(options, "-i") or has_flag(options, "--in-place")):
         return [(t, "sed -i") for t in positionals]
     return []
@@ -1035,7 +1053,12 @@ def _show(a: _Analysis, path: str) -> str:
     return "~" if path == a.home else path
 
 
-def _confirms(a: _Analysis, cmd: _Cmd, rules: list[CommandPattern], origin: Origin) -> list[str]:
+def _confirms(
+    a: _Analysis,
+    cmd: _Cmd,
+    rules_by_prog: Mapping[str, tuple[CommandPattern, ...]],
+    origin: Origin,
+) -> list[str]:
     out: list[str] = []
     prog = cmd.program
     if prog is None:
@@ -1043,9 +1066,12 @@ def _confirms(a: _Analysis, cmd: _Cmd, rules: list[CommandPattern], origin: Orig
     if cmd.privileged and (origin == "ai" or a.ctx.config.confirm_user_sudo):
         who = next((w for w in cmd.wrappers if w in PRIVILEGE_WRAPPERS or w == "su"), prog)
         out.append(f"runs as root ({who})")
-    for rule in rules:
-        if matches_anywhere(rule, prog, cmd.args):
-            out.append(rule.reason)
+    rules = rules_by_prog.get(prog)
+    if rules:
+        positionals, options = split_args(cmd.args)
+        for rule in rules:
+            if matches_anywhere_parts(rule, positionals, options):
+                out.append(rule.reason)
     if _pip_outside_venv(a, cmd):
         out.append("pip install outside a virtual environment changes system Python")
     if _kill_critical(cmd):
@@ -1057,9 +1083,9 @@ def _confirms(a: _Analysis, cmd: _Cmd, rules: list[CommandPattern], origin: Orig
 
 def _pip_outside_venv(a: _Analysis, cmd: _Cmd) -> bool:
     prog = cmd.program or ""
-    if re.fullmatch(r"pip3?(\.\d+)?", prog):
+    if _PIP_PROG_RE.fullmatch(prog):
         rest = cmd.args
-    elif re.fullmatch(r"python3?(\.\d+)?", prog):
+    elif _PYTHON_PROG_RE.fullmatch(prog):
         try:
             m = cmd.args.index("-m")
         except ValueError:
@@ -1115,7 +1141,11 @@ def _kill_critical(cmd: _Cmd) -> bool:
     return any(p is not None and (p in ("0", "1") or p.startswith("-")) for p in pids)
 
 
-def _ai_issues(cmd: _Cmd, allow: list[CommandPattern], deny: list[CommandPattern]) -> list[str]:
+def _ai_issues(
+    cmd: _Cmd,
+    allow_by_prog: Mapping[str, tuple[CommandPattern, ...]],
+    deny_by_prog: Mapping[str, tuple[CommandPattern, ...]],
+) -> list[str]:
     prog = cmd.program
     if prog is None:
         return []
@@ -1124,16 +1154,18 @@ def _ai_issues(cmd: _Cmd, allow: list[CommandPattern], deny: list[CommandPattern
         out.append(f"runs through `{cmd.wrappers[0]}`")
     if cmd.assignments:
         out.append("sets environment variables for the command")
-    denied = next((d for d in deny if matches_anywhere(d, prog, cmd.args)), None)
+    deny = deny_by_prog.get(prog, ())
+    allow = allow_by_prog.get(prog, ())
+    if not deny and not allow:
+        out.append(f"`{prog}` is not on the read-only list")
+        return out
+    positionals, options = split_args(cmd.args)
+    denied = next((d for d in deny if matches_anywhere_parts(d, positionals, options)), None)
     if denied is not None:
         out.append(f"`{denied.raw}` {denied.why or 'is not read-only'}")
-    elif not any(matches_leading(p, prog, cmd.args) for p in allow):
+    elif not any(matches_leading_parts(p, positionals, options) for p in allow):
         out.append(f"`{prog}` is not on the read-only list")
     return out
-
-
-def _rules(patterns: Sequence[str]) -> list[CommandPattern]:
-    return [parse_pattern(p) for p in patterns]
 
 
 def _dedupe(items: Sequence[str]) -> list[str]:
@@ -1165,14 +1197,15 @@ def validate(
             ["contains invisible control characters"],
         )
 
-    add(
-        Verdict.BLOCK,
-        [
-            f"matches blocked pattern `{p}`"
-            for p in cfg.extra_blocked_patterns
-            if re.search(p, command)
-        ],
-    )
+    if cfg.extra_blocked_patterns:
+        add(
+            Verdict.BLOCK,
+            [
+                f"matches blocked pattern `{p.pattern}`"
+                for p in _compiled_regexes(tuple(cfg.extra_blocked_patterns))
+                if p.search(command)
+            ],
+        )
 
     parse_ok = a.walk_text(command) if command.strip() else True
     if not parse_ok:
@@ -1187,12 +1220,13 @@ def validate(
         add(Verdict.BLOCK, _hard_blocks(a, cmd))
     add(Verdict.BLOCK if origin == "ai" else Verdict.CONFIRM, a.dynamic)
 
-    user_rules = _rules(cfg.user_confirm)
+    user_rules = _rules_by_program(tuple(cfg.user_confirm))
     for cmd in a.commands:
         add(Verdict.CONFIRM, _confirms(a, cmd, user_rules, origin))
 
     if origin == "ai":
-        allow, deny = _rules(cfg.ai_readonly), _rules(cfg.ai_readonly_deny)
+        allow = _rules_by_program(tuple(cfg.ai_readonly))
+        deny = _rules_by_program(tuple(cfg.ai_readonly_deny))
         add(Verdict.CONFIRM, a.ai_issues)
         add(
             Verdict.CONFIRM,

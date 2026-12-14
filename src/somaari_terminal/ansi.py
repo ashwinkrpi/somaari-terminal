@@ -12,14 +12,14 @@ import re
 from dataclasses import dataclass
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Text:
     text: str
     fg: int | None = None  # 0–15 (8–15 = bright), None = the stream's default colour
     bold: bool = False
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CarriageReturn:
     pass
 
@@ -51,17 +51,42 @@ class AnsiParser:
     def reset(self) -> None:
         self.fg, self.bold, self._pending = None, False, ""
 
-    def feed(self, chunk: str) -> list[Token]:
-        data = self._pending + chunk
-        self._pending = ""
-        # Hold back a trailing partial escape, or a trailing \r that may start \r\n.
-        m = _PARTIAL_ESC_RE.search(data)
-        if m:
-            data, self._pending = data[: m.start()], data[m.start() :]
-        elif data.endswith("\r"):
-            data, self._pending = data[:-1], "\r"
+    def _hold_back(self, data: str) -> str:
+        """Hold back a trailing partial escape or trailing \\r for the next feed()."""
+        esc_idx = data.rfind("\x1b")
+        if esc_idx >= 0:
+            # An incomplete OSC ending in ESC (e.g. `\\x1b]title\\x1b`) starts at the previous ESC.
+            if esc_idx == len(data) - 1 and esc_idx > 0:
+                prev = data.rfind("\x1b", 0, esc_idx)
+                if prev >= 0:
+                    esc_idx = prev
+            m = _PARTIAL_ESC_RE.search(data, esc_idx)
+            if m:
+                self._pending = data[m.start() :]
+                return data[: m.start()]
+        if data.endswith("\r"):
+            self._pending = "\r"
+            return data[:-1]
+        return data
 
-        tokens: list[Token] = []
+    def feed(self, chunk: str) -> list[Token]:
+        data = self._pending + chunk if self._pending else chunk
+        self._pending = ""
+        if not data:
+            return []
+        if "\x1b" not in data:
+            if data.endswith("\r"):
+                data, self._pending = data[:-1], "\r"
+            tokens: list[Token] = []
+            self._text(data, tokens)
+            return tokens
+
+        data = self._hold_back(data)
+        tokens = []
+        if "\x1b" not in data:
+            self._text(data, tokens)
+            return tokens
+
         pos = 0
         for esc in _ESCAPE_RE.finditer(data):
             self._text(data[pos : esc.start()], tokens)
@@ -71,6 +96,26 @@ class AnsiParser:
         self._text(data[pos:], tokens)
         return tokens
 
+    def feed_plain(self, chunk: str) -> list[str]:
+        """Strip ANSI escapes and controls; returns segments separated by lone \\r."""
+        data = self._pending + chunk if self._pending else chunk
+        self._pending = ""
+        if not data:
+            return []
+        data = self._hold_back(data)
+        if not data:
+            return []
+        if "\r\n" in data:
+            data = data.replace("\r\n", "\n")
+        if "\x1b" in data:
+            data = _ESCAPE_RE.sub("", data)
+            if "\x1b" in data:
+                data = data.replace("\x1b", "")
+        data = _CONTROL_RE.sub("", data)
+        if "\r" in data:
+            return data.split("\r")
+        return [data] if data else []
+
     def flush(self) -> list[Token]:
         """End of stream: emit whatever is held back (a lone \\r)."""
         pending, self._pending = self._pending, ""
@@ -79,16 +124,43 @@ class AnsiParser:
     def _text(self, text: str, tokens: list[Token]) -> None:
         if not text:
             return
-        text = _CONTROL_RE.sub("", text.replace("\r\n", "\n").replace("\x1b", ""))
-        parts = text.split("\r")
-        for i, part in enumerate(parts):
+        if "\r" in text:
+            text = text.replace("\r\n", "\n")
+        if "\x1b" in text:
+            text = text.replace("\x1b", "")
+        text = _CONTROL_RE.sub("", text)
+        if "\r" not in text:
+            if text:
+                tokens.append(Text(text, self.fg, self.bold))
+            return
+        for i, part in enumerate(text.split("\r")):
             if i:
                 tokens.append(CarriageReturn())
             if part:
                 tokens.append(Text(part, self.fg, self.bold))
 
     def _sgr(self, params: str) -> None:
-        codes = [int(p) if p.isdigit() else 0 for p in params.replace(":", ";").split(";")]
+        if not params or params == "0":
+            self.fg, self.bold = None, False
+            return
+        if params == "1":
+            self.bold = True
+            return
+        if params == "22":
+            self.bold = False
+            return
+        if ";" not in params and ":" not in params and params.isdigit():
+            code = int(params)
+            if 30 <= code <= 37:
+                self.fg = code - 30
+            elif 90 <= code <= 97:
+                self.fg = code - 90 + 8
+            elif code == 39:
+                self.fg = None
+            return
+        if ":" in params:
+            params = params.replace(":", ";")
+        codes = [int(p) if p.isdigit() else 0 for p in params.split(";")]
         i = 0
         while i < len(codes):
             code = codes[i]

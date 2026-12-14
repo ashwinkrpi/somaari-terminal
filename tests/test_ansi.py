@@ -84,3 +84,25 @@ def test_escape_split_across_chunks():
 
 def test_state_persists_between_chunks():
     assert parse("\x1b[32m", "green") == [Text("green", fg=2)]
+
+
+def test_feed_plain_matches_feed_across_chunks():
+    chunks = ["\x1b[31mred\x1b[0m text\r", "\n50%\r\x1b[0m\n", "x\x1b[3", "1mred\r"]
+    p1, p2 = AnsiParser(), AnsiParser()
+    tokens = [t for c in chunks for t in p1.feed(c)] + p1.flush()
+    plain_tokens: list[str] = [""]
+    for c in chunks:
+        for i, seg in enumerate(p2.feed_plain(c)):
+            if i:
+                plain_tokens.append(seg)
+            else:
+                plain_tokens[-1] += seg
+    if p2.flush():
+        plain_tokens.append("")
+    expected = [""]
+    for t in tokens:
+        if isinstance(t, Text):
+            expected[-1] += t.text
+        else:
+            expected.append("")
+    assert plain_tokens == expected

@@ -1130,9 +1130,13 @@ class Controller:
     def _on_shell_history(self, entries: list[str]) -> None:
         entries = [*entries, *self._run_unsaved]  # run here, not written: kept this session
         self.shell_entries = entries
-        saved = {shell_history.history_line(x) for x in entries}
-        extra = [x for x in self._session_lines if shell_history.history_line(x) not in saved]
-        self.ui.set_history(entries, entries + extra)
+        if self._session_lines:
+            saved = {shell_history.history_line(x) for x in entries}
+            extra = [x for x in self._session_lines if shell_history.history_line(x) not in saved]
+            recall = entries + extra
+        else:
+            recall = list(entries)
+        self.ui.set_history(entries, recall)
 
     def note_recall(self, command: str) -> None:
         """A line was added to the front end's Up/Down list."""

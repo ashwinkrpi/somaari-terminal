@@ -133,3 +133,15 @@ def test_no_path_means_no_file(tmp_path):
     store.add("ls")
     store.save(*store.snapshot())
     assert store.load() == [] and not list(tmp_path.rglob("favourites.json*"))
+
+
+def test_index_stays_in_sync_across_mutations(store):
+    store.add("a")
+    store.add("b")
+    store.add("c")
+    store.move(0, 1)  # b, a, c
+    assert store.index_of("b") == 0 and store.index_of("a") == 1 and store.index_of("c") == 2
+    store.update(1, "d")  # b, d, c
+    assert not store.contains("a") and store.index_of("d") == 1
+    store.remove(0)  # d, c
+    assert not store.contains("b") and store.index_of("d") == 0 and store.index_of("c") == 1

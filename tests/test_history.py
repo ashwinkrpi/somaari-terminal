@@ -137,3 +137,12 @@ def test_listed_files_capped(tmp_path):
     for n in names:
         (tmp_path / n).write_text("")
     assert len(listed_files([" ".join(names)], tmp_path)) == MAX_LISTED_FILES
+
+
+def test_summarizer_caps_single_line_buffer(tmp_path):
+    s = OutputSummarizer(keep=3)
+    for _ in range(10):
+        s.feed("a" * 5000)
+    assert len(s._current) <= 1000
+    summary = s.summary(0, tmp_path)
+    assert summary.lines == 1 and len(summary.head[0]) == 200

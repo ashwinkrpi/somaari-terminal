@@ -269,6 +269,20 @@ def test_carriage_return_redraws_line(qtbot, window):
     assert output.startswith("100%\ndone\n[exit 0")
 
 
+def test_terminal_view_cr_and_newline_edge_cases(window):
+    view = window.output
+    view.clear()
+    view.feed("50%\r")
+    assert view.toPlainText() == "50%"
+    view.feed("\ndone\n")
+    assert view.toPlainText() == "50%\ndone\n"
+    view.feed("a\r\x1b[32m\nb\n")
+    assert view.toPlainText() == "50%\ndone\na\nb\n"
+    view.feed("first\rsecond\rthird")
+    view.end_stream()
+    assert view.toPlainText() == "50%\ndone\na\nb\nthird"
+
+
 def test_cd_updates_prompt_and_later_commands(qtbot, window, isolated_home):
     (isolated_home / "proj").mkdir()
     type_command(qtbot, window, "cd proj")

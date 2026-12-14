@@ -6,10 +6,11 @@ import argparse
 import sys
 
 from somaari_terminal import __version__
-from somaari_terminal.config import ConfigError, app_paths, get_config, migrate_legacy_dirs
 
 
 def _check() -> int:
+    from somaari_terminal.config import ConfigError, app_paths, get_config
+
     paths = app_paths()
 
     def status(p) -> str:
@@ -84,6 +85,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--copy needs --about")
 
     if args.about or args.check:  # the GUI path migrates in app.run(), where it can log
+        from somaari_terminal.config import migrate_legacy_dirs
+
         for note in migrate_legacy_dirs():
             print(f"somaari-terminal: {note}", file=sys.stderr)
     if args.about:

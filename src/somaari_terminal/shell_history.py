@@ -213,12 +213,24 @@ def _read_tail(path: Path) -> bytes:
 
 def _unmetafy(data: bytes) -> bytes:
     """zsh writes bytes 0x83–0xa2 (and NUL) as 0x83, byte ^ 0x20."""
-    if _ZSH_META not in data:
+    pos = data.find(_ZSH_META)
+    if pos < 0:
         return data
     out = bytearray()
-    it = iter(data)
-    for b in it:
-        out.append((next(it, 0x20) ^ 0x20) if b == _ZSH_META else b)
+    start = 0
+    n = len(data)
+    while pos >= 0:
+        out += data[start:pos]
+        if pos + 1 < n:
+            out.append(data[pos + 1] ^ 0x20)
+            start = pos + 2
+        else:
+            out.append(0x20 ^ 0x20)
+            start = pos + 1
+            break
+        pos = data.find(_ZSH_META, start)
+    if start < n:
+        out += data[start:]
     return bytes(out)
 
 
@@ -236,14 +248,17 @@ def _zsh_entries(text: str) -> list[str]:
     entries: list[str] = []
     parts: list[str] = []
     for line in text.split("\n"):
-        if not parts:
+        if not parts and line.startswith(": "):
             line = _ZSH_EXTENDED.sub("", line)
         if line.endswith("\\"):  # a multi-line command continues on the next line
             parts.append(line[:-1])
             continue
-        parts.append(line)
-        entries.append(" ".join(p.strip() for p in parts if p.strip()))
-        parts = []
+        if parts:
+            parts.append(line)
+            entries.append(" ".join(p.strip() for p in parts if p.strip()))
+            parts = []
+        elif line.strip():
+            entries.append(line.strip())
     return entries
 
 

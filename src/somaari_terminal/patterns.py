@@ -19,6 +19,7 @@ Matching is deliberately asymmetric so each list fails safe:
 
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -26,7 +27,7 @@ from dataclasses import dataclass
 _PROGRAM = re.compile(r"^[A-Za-z0-9_.+\[:-]+$")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CommandPattern:
     raw: str
     program: str
@@ -40,6 +41,7 @@ class CommandPattern:
         return self.why or f"`{self.raw}` needs confirmation"
 
 
+@functools.lru_cache(maxsize=1024)
 def parse_pattern(text: str) -> CommandPattern:
     """Parse one pattern string; ValueError if it is empty or malformed."""
     body, _, why = text.partition("#")
@@ -117,15 +119,35 @@ def _flags_present(pattern: CommandPattern, options: Sequence[str]) -> bool:
     return all(has_flag(options, f) for f in pattern.flags)
 
 
+def matches_anywhere_parts(
+    pattern: CommandPattern, positionals: Sequence[str | None], options: Sequence[str]
+) -> bool:
+    """Confirm/deny semantics on pre-split (positionals, options) for one program."""
+    if pattern.words:
+        it = iter(positionals)
+        if not all(any(p == w for p in it) for w in pattern.words):
+            return False
+    return _flags_present(pattern, options)
+
+
+def matches_leading_parts(
+    pattern: CommandPattern, positionals: Sequence[str | None], options: Sequence[str]
+) -> bool:
+    """Allowlist semantics on pre-split (positionals, options) for one program."""
+    n = len(pattern.words)
+    if n and tuple(positionals[:n]) != pattern.words:
+        return False
+    if pattern.exact_positionals and len(positionals) != n:
+        return False
+    return _flags_present(pattern, options)
+
+
 def matches_anywhere(pattern: CommandPattern, program: str, args: Sequence[str | None]) -> bool:
     """Confirm/deny semantics: words as an in-order subsequence of the positionals."""
     if program != pattern.program:
         return False
     positionals, options = split_args(args)
-    it = iter(positionals)
-    if not all(any(p == w for p in it) for w in pattern.words):
-        return False
-    return _flags_present(pattern, options)
+    return matches_anywhere_parts(pattern, positionals, options)
 
 
 def matches_leading(pattern: CommandPattern, program: str, args: Sequence[str | None]) -> bool:
@@ -133,12 +155,7 @@ def matches_leading(pattern: CommandPattern, program: str, args: Sequence[str | 
     if program != pattern.program:
         return False
     positionals, options = split_args(args)
-    n = len(pattern.words)
-    if tuple(positionals[:n]) != pattern.words:
-        return False
-    if pattern.exact_positionals and len(positionals) != n:
-        return False
-    return _flags_present(pattern, options)
+    return matches_leading_parts(pattern, positionals, options)
 
 
 # --- defaults (mirrored in config/default.yaml; a test keeps them in sync) -----------------

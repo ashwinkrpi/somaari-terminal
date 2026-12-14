@@ -12,9 +12,10 @@ import os
 import re
 import stat
 import time
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -108,7 +109,8 @@ _WORD_RE = re.compile(r"[a-z0-9]+")
 def requested_extensions(text: str) -> set[str]:
     exts: set[str] = set()
     for word in _WORD_RE.findall(text.lower()):
-        exts |= TYPE_WORDS.get(word, set())
+        if match := TYPE_WORDS.get(word):
+            exts.update(match)
     return exts
 
 
@@ -120,7 +122,7 @@ def wants_hidden(text: str) -> bool:
 # --- labels ------------------------------------------------------------------------------------
 
 
-def relative_time(mtime: float, now: float) -> str:
+def relative_time(mtime: float, now: float, today: date | None = None) -> str:
     delta = now - mtime
     if delta < 60:
         return "just now"
@@ -130,7 +132,9 @@ def relative_time(mtime: float, now: float) -> str:
     if delta < 6 * 3600:
         hours = int(delta // 3600)
         return f"{hours} hour{'s' * (hours != 1)} ago"
-    then, today = datetime.fromtimestamp(mtime).date(), datetime.fromtimestamp(now).date()
+    then = datetime.fromtimestamp(mtime).date()
+    if today is None:
+        today = datetime.fromtimestamp(now).date()
     days = (today - then).days
     if days == 0:
         return "today"
@@ -209,9 +213,9 @@ class _Scanner:
     def entries(self, directory: Path, depth: int) -> list[tuple[Path, bool, os.stat_result]]:
         """(path, is_dir, stat) under directory; symlinked dirs are listed, never entered."""
         found: list[tuple[Path, bool, os.stat_result]] = []
-        pending = [(directory, 1)]
+        pending = deque([(directory, 1)])
         while pending and not self.budget.expired:
-            current, level = pending.pop(0)
+            current, level = pending.popleft()
             try:
                 with os.scandir(current) as it:
                     for entry in it:
@@ -429,19 +433,21 @@ def _to_candidates(
     items: list[_Item], cap: int, now: float, home: Path, privacy
 ) -> list[Candidate]:
     out = []
+    today = datetime.fromtimestamp(now).date()
     for i, item in enumerate(items[:cap], 1):
         name = item.path.name or str(item.path)
         parts = ["folder" if item.kind == "directory" else type_name(item.path)]
         if item.size is not None:
             parts.append(human_size(item.size))
-        if item.mtime is not None:
-            parts.append(f"modified {relative_time(item.mtime, now)}")
+        rel_time = relative_time(item.mtime, now, today) if item.mtime is not None else None
+        if rel_time is not None:
+            parts.append(f"modified {rel_time}")
         parts.append(f'bookmark "{item.bookmark}"' if item.bookmark else f"in {item.where}")
         if item.recent:
             parts.append(item.recent)
         details = ", ".join(parts)
         label = f"{name} — {details}" if privacy.share_filenames else details
-        age = f" · {relative_time(item.mtime, now)}" if item.mtime is not None else ""
+        age = f" · {rel_time}" if rel_time is not None else ""
         mark = f' (bookmark "{item.bookmark}")' if item.bookmark else ""
         display = f"{name}{mark} — {tilde(item.path.parent, home)}{age}"
         out.append(

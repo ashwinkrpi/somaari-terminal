@@ -310,34 +310,51 @@ class SidePanel(QDockWidget):
         return recent_unique(self._history, self.limit)
 
     def refresh_history(self) -> None:
-        current = self.history_list.currentItem()
+        lst = self.history_list
+        current = lst.currentItem()
         keep = current.data(COMMAND) if current else None
-        self.history_list.clear()
-        for command in self.history_commands():
-            mark = STAR if self.favourites.contains(command) else NO_STAR
-            item = QListWidgetItem(f"{mark} {command}")
-            item.setData(COMMAND, command)
-            item.setToolTip(command)
-            self.history_list.addItem(item)
-            if command == keep:
-                self.history_list.setCurrentItem(item)
-        shown = self.history_list.count()
+        needle = self.history_filter.text().strip().lower()
+        lst.setUpdatesEnabled(False)
+        try:
+            lst.clear()
+            for command in self.history_commands():
+                mark = STAR if self.favourites.contains(command) else NO_STAR
+                text = f"{mark} {command}"
+                item = QListWidgetItem(text)
+                item.setData(COMMAND, command)
+                item.setToolTip(command)
+                lst.addItem(item)
+                if needle and needle not in text.lower():
+                    item.setHidden(True)
+                if command == keep:
+                    lst.setCurrentItem(item)
+        finally:
+            lst.setUpdatesEnabled(True)
+        shown = lst.count()
         self.history_note.setText(f"{shown} most recent" if shown else "no commands yet")
-        self._filter(self.history_list)
         self._update_buttons()
 
     def refresh_favourites(self, select: int | None = None) -> None:
-        row = self.fav_list.currentRow() if select is None else select
-        self.fav_list.clear()
-        for fav in self.favourites.items:
-            text = f"{STAR} {fav.name}\n    {fav.command}" if fav.name else f"{STAR} {fav.command}"
-            item = QListWidgetItem(text)
-            item.setData(COMMAND, fav.command)
-            item.setToolTip(fav.command)
-            self.fav_list.addItem(item)
-        if self.fav_list.count():
-            self.fav_list.setCurrentRow(min(max(row, 0), self.fav_list.count() - 1))
-        self._filter(self.fav_list)
+        lst = self.fav_list
+        row = lst.currentRow() if select is None else select
+        needle = self.fav_filter.text().strip().lower()
+        lst.setUpdatesEnabled(False)
+        try:
+            lst.clear()
+            for fav in self.favourites.items:
+                text = (
+                    f"{STAR} {fav.name}\n    {fav.command}" if fav.name else f"{STAR} {fav.command}"
+                )
+                item = QListWidgetItem(text)
+                item.setData(COMMAND, fav.command)
+                item.setToolTip(fav.command)
+                lst.addItem(item)
+                if needle and needle not in text.lower():
+                    item.setHidden(True)
+            if lst.count():
+                lst.setCurrentRow(min(max(row, 0), lst.count() - 1))
+        finally:
+            lst.setUpdatesEnabled(True)
         self.refresh_history()  # the ★ marks follow the favourites
 
     def _filter(self, lst: QListWidget) -> None:

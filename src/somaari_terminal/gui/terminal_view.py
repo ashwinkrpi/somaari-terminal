@@ -194,7 +194,9 @@ class TerminalView(QPlainTextEdit):
     def char_format(
         self, kind: OutputKind, fg: int | None = None, bold: bool = False
     ) -> QTextCharFormat:
-        key = (OutputKind(kind), fg, bold)
+        if type(kind) is not OutputKind:
+            kind = OutputKind(kind)
+        key = (kind, fg, bold)
         fmt = self._formats.get(key)
         if fmt is None:
             fmt = QTextCharFormat()
@@ -280,16 +282,76 @@ class TerminalView(QPlainTextEdit):
         if not tokens:
             return
         repin = self._pinned()
+        doc = self.document()
+        user = self.textCursor()
+        anchor, position = user.anchor(), user.position()
+        at_end = False
+        if anchor != position:
+            end = doc.characterCount() - 1
+            at_end = position == end or anchor == end
+
+        cursor = QTextCursor(doc)
+        cursor.movePosition(QTextCursor.MoveOperation.End)
         # One edit block per batch: the document is laid out (and scrollback trimmed) once, not
         # once per colour span. Coloured output was ~10x slower on the Pi without it.
-        batch = QTextCursor(self.document())
-        batch.beginEditBlock()
+        cursor.beginEditBlock()
+        char_format = self.char_format
+        line_buf: list[tuple[str, int | None, bool]] = []
+        pending_cr = False
+
+        def clear_current_line() -> None:
+            cursor.movePosition(
+                QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor
+            )
+            cursor.removeSelectedText()
+
+        def flush_buf() -> None:
+            if not line_buf:
+                return
+            if self._overwrite_line:
+                self._overwrite_line = False
+                if not line_buf[0][0].startswith("\n"):
+                    clear_current_line()
+            for t_text, fg, bold in line_buf:
+                cursor.insertText(t_text, char_format(kind, fg, bold))
+            line_buf.clear()
+
         for token in tokens:
             if isinstance(token, CarriageReturn):
-                self._overwrite_line = True
+                pending_cr = True
+                continue
+            txt = token.text
+            if pending_cr:
+                pending_cr = False
+                if not txt.startswith("\n"):
+                    line_buf.clear()
+                    self._overwrite_line = True
+            if "\n" in txt:
+                flush_buf()
+                if self._overwrite_line:
+                    self._overwrite_line = False
+                    if not txt.startswith("\n"):
+                        clear_current_line()
+                cursor.insertText(txt, char_format(kind, token.fg, token.bold))
+            elif line_buf and line_buf[-1][1] == token.fg and line_buf[-1][2] == token.bold:
+                prev_txt, fg, bold = line_buf[-1]
+                line_buf[-1] = (prev_txt + txt, fg, bold)
             else:
-                self._insert(token.text, self.char_format(kind, token.fg, token.bold))
-        batch.endEditBlock()
+                line_buf.append((txt, token.fg, token.bold))
+
+        flush_buf()
+        if pending_cr:
+            self._overwrite_line = True
+        cursor.endEditBlock()
+
+        if at_end:
+            max_pos = max(doc.characterCount() - 1, 0)
+            keep = QTextCursor(doc)
+            keep.setPosition(min(anchor, max_pos))
+            keep.setPosition(min(position, max_pos), QTextCursor.MoveMode.KeepAnchor)
+            blocked = self.blockSignals(True)  # no scrolling to the caret
+            self.setTextCursor(keep)
+            self.blockSignals(blocked)
         repin()
 
     def clear(self) -> None:

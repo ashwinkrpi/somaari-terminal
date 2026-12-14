@@ -69,15 +69,20 @@ class Favourites:
     def __init__(self, path: Path | None):
         self.path = path  # None = not saved (tests, or nowhere to write)
         self.items: list[Favourite] = []
+        self._index: dict[str, int] = {}
         self._lock = threading.Lock()
         self._version = 0  # bumped by every change
         self._written = 0  # the newest version on disk (an older snapshot never overwrites it)
+
+    def _rebuild_index(self) -> None:
+        self._index = {fav.command: i for i, fav in enumerate(self.items)}
 
     # --- reading -------------------------------------------------------------------------
 
     def load(self) -> list[Favourite]:
         """Read the file once (small). Missing → empty; unreadable/corrupt → empty + warning."""
         self.items = []
+        self._index = {}
         if self.path is None or not self.path.exists():
             return []
         try:
@@ -86,50 +91,51 @@ class Favourites:
         except (OSError, ValueError, ValidationError) as e:
             log.warning("could not read favourites: %s", type(e).__name__)
             return []
-        seen: set[str] = set()
         for fav in items[:MAX_FAVOURITES]:
             try:
                 fav = make_favourite(fav.command, fav.name)
             except FavouriteError:
                 continue  # hand-edited into something we would not have saved
-            if fav.command not in seen:
-                seen.add(fav.command)
+            if fav.command not in self._index:
+                self._index[fav.command] = len(self.items)
                 self.items.append(fav)
         return list(self.items)
 
     def index_of(self, command: str) -> int | None:
-        command = command.strip()
-        for i, fav in enumerate(self.items):
-            if fav.command == command:
-                return i
-        return None
+        return self._index.get(command.strip())
 
     def contains(self, command: str) -> bool:
-        return self.index_of(command) is not None
+        return command.strip() in self._index
 
     # --- changes (GUI thread) --------------------------------------------------------------
 
     def add(self, command: str, name: str = "") -> Favourite:
         fav = make_favourite(command, name)
-        if self.contains(fav.command):
+        if fav.command in self._index:
             raise FavouriteError("that command is already a favourite")
         if len(self.items) >= MAX_FAVOURITES:
             raise FavouriteError(f"at most {MAX_FAVOURITES} favourites")
+        self._index[fav.command] = len(self.items)
         self.items.append(fav)
         self._version += 1
         return fav
 
     def update(self, index: int, command: str, name: str = "") -> Favourite:
         fav = make_favourite(command, name)
-        other = self.index_of(fav.command)
+        other = self._index.get(fav.command)
         if other is not None and other != index:
             raise FavouriteError("that command is already a favourite")
+        old_cmd = self.items[index].command
         self.items[index] = fav
+        if old_cmd != fav.command:
+            del self._index[old_cmd]
+            self._index[fav.command] = index
         self._version += 1
         return fav
 
     def remove(self, index: int) -> Favourite:
         fav = self.items.pop(index)
+        self._rebuild_index()
         self._version += 1
         return fav
 
@@ -139,6 +145,9 @@ class Favourites:
         if not 0 <= index < len(self.items) or not 0 <= target < len(self.items):
             return index
         self.items.insert(target, self.items.pop(index))
+        lo, hi = min(index, target), max(index, target)
+        for i in range(lo, hi + 1):
+            self._index[self.items[i].command] = i
         self._version += 1
         return target
 

@@ -35,6 +35,7 @@ MAX_TURNS_FILE_BYTES = 1_000_000  # turns.jsonl is rotated to turns.jsonl.1 beyo
 
 # Listed-file extraction: bounded work per command.
 MAX_SCAN_LINES = 300
+MAX_SCAN_LINE_CHARS = 1000
 MAX_LISTED_FILES = 40
 MAX_NAME_CHARS = 255
 _TRIM = "'\"`,;:()[]{}<>"
@@ -99,25 +100,32 @@ class OutputSummarizer:
     _parser: object = None
 
     def feed(self, chunk: str) -> None:
-        from somaari_terminal.ansi import AnsiParser, Text
+        from somaari_terminal.ansi import AnsiParser
 
         if self._parser is None:
             self._parser = AnsiParser()
-        for token in self._parser.feed(chunk):  # type: ignore[attr-defined]
-            if not isinstance(token, Text):
+        for i, text in enumerate(self._parser.feed_plain(chunk)):  # type: ignore[attr-defined]
+            if i:
                 self._current = ""  # a lone \r redraws the line
+            if not text:
                 continue
-            parts = token.text.split("\n")
-            self._current += parts[0]
-            for part in parts[1:]:
-                self._line(self._current)
-                self._current = part
+            if "\n" not in text:
+                if len(self._current) < MAX_SCAN_LINE_CHARS:
+                    self._current += text[: MAX_SCAN_LINE_CHARS - len(self._current)]
+                continue
+            parts = text.split("\n")
+            if len(self._current) < MAX_SCAN_LINE_CHARS:
+                self._current += parts[0][: MAX_SCAN_LINE_CHARS - len(self._current)]
+            self._line(self._current)
+            for part in parts[1:-1]:
+                self._line(part)
+            self._current = parts[-1][:MAX_SCAN_LINE_CHARS]
 
     def _line(self, line: str) -> None:
         line = line.rstrip()
         self.lines += 1
         if len(self.scan) < MAX_SCAN_LINES:
-            self.scan.append(line[:1000])
+            self.scan.append(line[:MAX_SCAN_LINE_CHARS])
         line = clip(line, MAX_LINE_CHARS)
         if len(self.head) < self.keep:
             self.head.append(line)
@@ -147,6 +155,8 @@ def listed_files(lines: Iterable[str], cwd: Path, limit: int = MAX_LISTED_FILES)
     """
     found: list[str] = []
     seen: set[str] = set()
+    cwd_str = str(cwd)
+    home_str: str | None = None
     for line in lines:
         for word in line.split():
             name = word.strip(_TRIM).rstrip(_LS_MARKS)
@@ -155,14 +165,16 @@ def listed_files(lines: Iterable[str], cwd: Path, limit: int = MAX_LISTED_FILES)
             if not name or name in (".", "..") or len(name) > MAX_NAME_CHARS or "\x00" in name:
                 continue
             if name.startswith("~/"):
-                name = str(Path.home() / name[2:])
-            path = Path(os.path.normpath(cwd / name))
-            key = str(path)
+                if home_str is None:
+                    home_str = str(Path.home())
+                rest = name[2:]
+                name = rest if rest.startswith("/") else os.path.join(home_str, rest)
+            key = os.path.normpath(os.path.join(cwd_str, name))
             if key in seen:
                 continue
             seen.add(key)
             try:
-                if not os.path.lexists(path):
+                if not os.path.lexists(key):
                     continue
             except (OSError, ValueError):
                 continue

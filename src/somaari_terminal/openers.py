@@ -195,8 +195,8 @@ def default_data_dirs() -> list[Path]:
 def _parse_desktop_entry(path: Path) -> dict[str, str]:
     entry: dict[str, str] = {}
     in_group = False
-    with contextlib.suppress(OSError, UnicodeDecodeError):
-        for raw in path.read_text(encoding="utf-8").splitlines():
+    with contextlib.suppress(OSError, UnicodeDecodeError), open(path, encoding="utf-8") as f:
+        for raw in f:
             line = raw.strip()
             if line.startswith("["):
                 if in_group:

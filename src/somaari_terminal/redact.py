@@ -124,18 +124,33 @@ def redact_text(text: str) -> str:
     """Return text with likely secrets replaced by [REDACTED]."""
     if not text:
         return text
-    text = _KNOWN_PREFIXES.sub(MASK, text)
-    text = _JWT.sub(MASK, text)
-    text = _URL_CREDS.sub(rf"\1:{MASK}@", text)
-    text = _WEBHOOK_URL.sub(rf"\1{MASK}", text)
-    text = _SIGNED_QUERY.sub(rf"\1{MASK}", text)
-    text = _AUTH_SCHEME.sub(rf"\1\2{MASK}", text)
-    text = _ASSIGNMENT.sub(_mask_value, text)
-    text = _KEY_VALUE.sub(_mask_value, text)
-    text = _LONG_FLAG.sub(rf"\1{MASK}", text)
-    text = _MYSQL_SEGMENT.sub(_mask_mysql, text)
-    text = _SSHPASS.sub(rf"\1{MASK}", text)
-    text = _TOKEN_CANDIDATE.sub(lambda m: MASK if _looks_random(m.group(0)) else m.group(0), text)
+    n = len(text)
+    if n >= 15 and ("-" in text or "_" in text or "AIza" in text):
+        text = _KNOWN_PREFIXES.sub(MASK, text)
+    if "eyJ" in text and len(text) >= 21:
+        text = _JWT.sub(MASK, text)
+    if "://" in text:
+        if "@" in text:
+            text = _URL_CREDS.sub(rf"\1:{MASK}@", text)
+        text = _WEBHOOK_URL.sub(rf"\1{MASK}", text)
+    if "=" in text:
+        if "?" in text or "&" in text:
+            text = _SIGNED_QUERY.sub(rf"\1{MASK}", text)
+        text = _ASSIGNMENT.sub(_mask_value, text)
+    if len(text) >= 14:
+        text = _AUTH_SCHEME.sub(rf"\1\2{MASK}", text)
+    if ":" in text:
+        text = _KEY_VALUE.sub(_mask_value, text)
+    if "--" in text:
+        text = _LONG_FLAG.sub(rf"\1{MASK}", text)
+    if "-p" in text:
+        text = _MYSQL_SEGMENT.sub(_mask_mysql, text)
+    if "sshpass" in text:
+        text = _SSHPASS.sub(rf"\1{MASK}", text)
+    if len(text) >= 24:
+        text = _TOKEN_CANDIDATE.sub(
+            lambda m: MASK if _looks_random(m.group(0)) else m.group(0), text
+        )
     return text
 
 

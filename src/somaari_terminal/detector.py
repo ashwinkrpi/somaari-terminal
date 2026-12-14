@@ -7,6 +7,7 @@ and at most one directory listing of cwd/home — no network, no recursive scans
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shlex
@@ -48,6 +49,7 @@ _IPV4_RE = re.compile(r"^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::\d{1,5})?
 _IPV4_PORT_OR_PATH_RE = re.compile(r"^[\d.]+(?::\d{1,5}|[/?#])")
 _ENV_RE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
 _EXT_RE = re.compile(r"\.[A-Za-z0-9]{1,5}$")
+_HTTP_SCHEME_RE = re.compile(r"^https?://", re.IGNORECASE)
 
 # Words the shell would run but that aren't on PATH.
 SHELL_KEYWORDS = _words(
@@ -179,7 +181,7 @@ def _split_verb(text: str) -> tuple[str | None, str]:
 
 
 def _as_url(token: str, ctx: DetectContext) -> str | None:
-    if re.match(r"^https?://", token, re.IGNORECASE):
+    if _HTTP_SCHEME_RE.match(token):
         return token if is_web_url(token) else None
     if "://" in token or _exists(_expand(token, ctx)):  # other schemes; real paths win
         return None
@@ -294,10 +296,15 @@ def _path_decision(arg: str, ctx: DetectContext, bare: bool) -> RouteDecision | 
 # --- web search --------------------------------------------------------------------------------
 
 
+@functools.lru_cache(maxsize=32)
+def _sorted_prefixes(prefixes: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(sorted((p.strip().lower() for p in prefixes if p.strip()), key=len, reverse=True))
+
+
 def search_query(text: str, prefixes: Sequence[str]) -> str | None:
     """The query after a search prefix (longest prefix wins), or None."""
     lowered = text.lower()
-    for prefix in sorted((p.strip().lower() for p in prefixes if p.strip()), key=len, reverse=True):
+    for prefix in _sorted_prefixes(tuple(prefixes)):
         if not lowered.startswith(prefix):
             continue
         rest = text[len(prefix) :]
