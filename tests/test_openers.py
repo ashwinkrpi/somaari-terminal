@@ -109,7 +109,7 @@ def test_open_path_missing(launches, tmp_path):
         open_path(tmp_path / "nope", tmp_path, {}, which_from("xdg-open"))
 
 
-@pytest.mark.parametrize("name", ["run.sh", "evil.desktop"])
+@pytest.mark.parametrize("name", ["run.sh", "evil.desktop", "evil.DESKTOP"])
 def test_open_path_refuses_executables(launches, tmp_path, name):
     target = tmp_path / name
     target.write_text("x")

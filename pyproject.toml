@@ -28,8 +28,8 @@ dependencies = [
     "typesafe-sdk>=0.7.2,<0.8",
     # HTTP client for OpenRouter, Claude and Ollama; already pulled in by typesafe-sdk
     "httpx2>=2.13,<3",
-    # Shared About section data/collector; unversioned, tracks main — see docs/DECISIONS.md
-    "somaari-common @ git+https://github.com/ashwinkrpi/somaari-site#subdirectory=common/python",
+    # Shared About section data/collector; pinned to verified somaari-site commit — see docs/DECISIONS.md
+    "somaari-common @ git+https://github.com/ashwinkrpi/somaari-site@9e68cda745361f3a8db2d96039d1c0883f6f4502#subdirectory=common/python",
 ]
 
 [project.optional-dependencies]

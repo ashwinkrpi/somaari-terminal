@@ -8,6 +8,13 @@ what the app does about it, and what leaves your machine. The rules themselves l
 ## Threat model
 - **Wrong or harmful AI suggestions:** a model proposes a destructive or surprising command.
 - **Prompt injection:** text in command output or file names tries to steer the AI.
+  Note: the default AI read-only allowlist (`DEFAULT_AI_READONLY` in
+  `src/somaari_terminal/patterns.py`) permits commands such as `cat`, `head`, `tail`, `grep`, and
+  `find` to run without confirmation. A prompt-injected suggestion could therefore display local
+  files (such as `.env` or `~/.ssh/*`) in your terminal view, though secrets matching redaction
+  patterns are still masked by `redact_text()` before entering `OutputTail`, `TurnHistory`, or
+  logs. If you want to restrict those paths further, add entries to `security.ai_readonly_deny` in
+  your config.
 - **Leaked secrets:** API keys or tokens end up in prompts, logs or history.
 - **Out of scope:** a compromised user account, malicious local config, or you typing a
   destructive command yourself and approving it.

@@ -166,7 +166,7 @@ def open_path(path: Path, cwd: Path, env: Mapping[str, str], which: Which | None
     """Open a file or folder with its default application (xdg-open)."""
     if not path.exists():
         raise OpenerError(f"not found: {path}")
-    if path.is_file() and (os.access(path, os.X_OK) or path.suffix == ".desktop"):
+    if path.is_file() and (os.access(path, os.X_OK) or path.suffix.lower() == ".desktop"):
         # xdg-open may run executables/.desktop launchers; running things is the shell's job.
         raise OpenerError(f"won't open executable {path.name} — run it in the shell instead")
     opener = _find(which, XDG_OPEN)
