@@ -75,12 +75,13 @@
   <h2 id="install">Install</h2>
 <pre><code>git clone https://github.com/ashwinkrpi/somaari-terminal.git
 cd somaari-terminal
-./install.sh
+./install.sh            # --slim saves ~160 MB of disk; --dev adds pytest + ruff
 somaari-terminal        # or ./run.sh, or XFCE menu → System → somaari-terminal
 somaari-terminal --cli  # command-line mode (the default over SSH)</code></pre>
   <p><code>install.sh</code> never uses sudo and installs nothing system-wide: it creates a
   virtual environment in the checkout, your config and data folders, a menu entry and the
-  <code>~/.local/bin/somaari-terminal</code> command.
+  <code>~/.local/bin/somaari-terminal</code> command. If the command isn't found right after the
+  first install, log out and back in (or use <code>./run.sh</code>).
   Remove it with <code>./uninstall.sh</code>.</p>
 
   <h2 id="keys">API keys (all optional)</h2>
@@ -89,9 +90,11 @@ somaari-terminal --cli  # command-line mode (the default over SSH)</code></pre>
   <table>
     <tr><th>Key</th><th>Enables</th></tr>
     <tr><td><code>TYPESAFE_API_KEY</code></td><td>AI routing of plain English (Jev)</td></tr>
-    <tr><td><code>OPENROUTER_API_KEY</code></td><td>AI commands and answers via OpenRouter's free models (tried first)</td></tr>
+    <tr><td><code>OPENROUTER_API_KEY</code></td><td>AI commands and answers via OpenRouter's free models (tried first; free models may log prompts)</td></tr>
     <tr><td><code>ANTHROPIC_API_KEY</code></td><td>Claude as the fallback generator</td></tr>
   </table>
+  <p>An optional local <strong>Ollama</strong> generator is also supported (off by default; enable
+  with <code>ollama.enabled: true</code>).</p>
 
   <h2 id="safety">Safety</h2>
   <p class="warn">AI-suggested commands come with no warranty. Review every command before you
@@ -101,8 +104,12 @@ somaari-terminal --cli  # command-line mode (the default over SSH)</code></pre>
     <strong>blocked</strong>, risky ones need <strong>confirmation</strong>. No AI output can
     lower that verdict.</li>
     <li>Data leaves the device only when a key is set: unplaced input goes to TypeSafe (Jev),
-    plain-English command requests go to OpenRouter, then Anthropic, with secrets masked.
-    <code>privacy.allow_cloud: false</code> stops all cloud calls.</li>
+    plain-English command requests go to OpenRouter (free models may log prompts), then Anthropic,
+    with secrets masked. Lines that look like secrets or webhook URLs are intercepted locally and
+    never sent to AI. <code>privacy.allow_cloud: false</code> stops all cloud calls.</li>
+    <li>Read-only AI commands on <code>DEFAULT_AI_READONLY</code> (such as <code>cat</code>,
+    <code>grep</code> and <code>find</code>) run without confirmation; restrict sensitive paths
+    with <code>security.ai_readonly_deny</code> if needed.</li>
     <li>Keys live only in <code>.env</code>; they are never logged or passed to commands you run.</li>
   </ul>
   <p>Details: <a href="https://github.com/ashwinkrpi/somaari-terminal/blob/main/docs/SAFETY.md">SAFETY.md</a>.</p>
@@ -110,13 +117,14 @@ somaari-terminal --cli  # command-line mode (the default over SSH)</code></pre>
   <h2 id="links">Links</h2>
   <nav class="links">
     <a href="https://github.com/ashwinkrpi/somaari-terminal#readme">README</a>
+    <a href="https://github.com/ashwinkrpi/somaari-terminal/blob/main/docs/GUIDE.md">Guide</a>
     <a href="https://github.com/ashwinkrpi/somaari-terminal/blob/main/docs/SAFETY.md">Safety</a>
     <a href="https://github.com/ashwinkrpi/somaari-terminal/releases">Releases</a>
     <a href="https://github.com/ashwinkrpi/somaari-terminal/blob/main/CHANGELOG.md">Changelog</a>
     <a href="https://github.com/ashwinkrpi/somaari-terminal/blob/main/SECURITY.md">Report a vulnerability</a>
   </nav>
 
-  <footer>MIT licensed · Linux only for v1</footer>
+  <footer>v1.1.3 · MIT licensed · Linux only</footer>
 </main>
 </body>
 </html>
