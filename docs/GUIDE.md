@@ -307,7 +307,7 @@ it anywhere, even when a display is set (for example in a terminal on the Pi's d
 $ ssh pi
 $ somaari-terminal
 no display here — running in command-line mode (`help` lists what works)
-somaari-terminal 1.1.1 — type a shell command, `help` or `about`. Ctrl+D or `exit` leaves.
+somaari-terminal 1.1.3 — type a shell command, `help` or `about`. Ctrl+D or `exit` leaves.
 somaari ~ $ how much disk is free?
 ```
 
